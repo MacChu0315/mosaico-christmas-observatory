@@ -9,8 +9,8 @@ bundle 加载、屏幕镜像、NVS 和日志等平台组件。第三方依赖版
 `idf_component.yml` 和工作区 CMake 配置中。
 
 控制器使用 [`app_crank`](../components/app_crank/README.md) 的平台回调。UI 启动后
-启动左侧 H2 采样任务，即使模块未连接也能显示星空。设备版尚未接入主动回程、制动及
-松手判断。Host 的鼠标与虚拟电机适配器位于 `components/app_telescope/host`。
+启动左侧 H2 任务，即使模块未连接也能显示星空。设备版在彩蛋演出结束后自动回程。
+Host 的鼠标与虚拟电机适配器位于 `components/app_telescope/host`。
 
 共享 Wi-Fi 配置通过 `app_config_load_wifi()` 和 Vibe Mode 的公共读取入口获取。
 启动仅记录配置是否可用，随后清除临时凭据，不建立 Wi-Fi 连接。
