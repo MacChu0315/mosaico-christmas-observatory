@@ -6,8 +6,9 @@
 
 工作区基于 `esp-mosaico-vibe` 的 `feat/add_educate_kit` 分支，基线提交为
 [`701981c9e970aa304a671542339799837812e82a`](https://github.com/esp-mosaico/esp-mosaico-vibe/tree/701981c9e970aa304a671542339799837812e82a)。
-应用保留在该工作区的 `projects/christmas_observatory`，依赖固定版本的 utils 与 BSP；
-单独复制本目录时，需要恢复这些依赖及相对路径。
+应用保留在该工作区的 `projects/christmas_observatory`。当前 BSP 使用胡桃夹子也采用的
+[`f7d0870`](https://github.com/esp-mosaico/esp-mosaico-bsp/tree/f7d0870cba885a694c73ec06ffa1869c11d05fa4)，
+其中包含 `mosaico_drive_gen_set_drive_brake()`。单独复制应用时，需恢复工作区依赖及相对路径。
 
 ## 启动预览
 

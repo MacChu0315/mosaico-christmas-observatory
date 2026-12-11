@@ -6,8 +6,10 @@ enum {
     WRONG_WAY_COUNTS = 12,
     SLOWDOWN_COUNTS = 300,
     MIN_DUTY = 120,
-    MAX_DUTY = 240,
-    DUTY_RISE_PER_SAMPLE = 20,
+    RUN_MAX_DUTY = 240,
+    START_MAX_DUTY = 480,
+    RUN_DUTY_RISE_PER_SAMPLE = 20,
+    START_DUTY_RISE_PER_SAMPLE = 40,
     MAX_SPEED_CPS = 1500,
     STALL_US = 250000,
     RETURN_TIMEOUT_US = 9000000,
@@ -30,6 +32,7 @@ int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
             (uint64_t)state->furthest_count - (uint64_t)count >= MIN_PROGRESS_COUNTS) {
         state->furthest_count = count;
         state->progress_us = now_us;
+        state->moving = true;
     }
     if (now_us - state->started_us >= RETURN_TIMEOUT_US) {
         state->stop = CRANK_RETURN_TIMEOUT;
@@ -48,8 +51,11 @@ int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
 
     const uint64_t remaining = (uint64_t)count - (uint64_t)target;
     const unsigned distance = remaining < SLOWDOWN_COUNTS ? (unsigned)remaining : SLOWDOWN_COUNTS;
-    const unsigned desired = MIN_DUTY + distance * (MAX_DUTY - MIN_DUTY) / SLOWDOWN_COUNTS;
-    const unsigned ramp = state->duty + DUTY_RISE_PER_SAMPLE;
+    /* Overcome static friction only until the first measured reverse movement. */
+    const unsigned maximum = state->moving ? RUN_MAX_DUTY : START_MAX_DUTY;
+    const unsigned rise = state->moving ? RUN_DUTY_RISE_PER_SAMPLE : START_DUTY_RISE_PER_SAMPLE;
+    const unsigned desired = MIN_DUTY + distance * (maximum - MIN_DUTY) / SLOWDOWN_COUNTS;
+    const unsigned ramp = state->duty + rise;
     state->duty = desired < ramp ? desired : ramp;
     return (int16_t)((int)state->duty * forward_sign);
 }

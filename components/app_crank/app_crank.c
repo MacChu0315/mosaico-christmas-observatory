@@ -46,6 +46,7 @@ typedef struct {
     int64_t readback_count;
     uint32_t attempts;
     int duty;
+    int peak_duty;
     int vbuf_mv;
     int command_level;
     int pwm1_high;
@@ -68,6 +69,7 @@ static struct {
 
 typedef struct {
     crank_return_t motion;
+    int16_t applied_duty;
     bool driving;
     bool readback_available;
     bool readback_logged;
@@ -94,12 +96,14 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
                                  "{\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
                                  "\"requested\":%s,\"driving\":%s,\"target\":%" PRId64 ",\"attempts\":%" PRIu32 ","
                                  "\"start_count\":%" PRId64 ",\"stop_count\":%" PRId64 ",\"returned\":%s,\"fault\":\"%s\","
-                                 "\"readback_valid\":%s,\"readback_count\":%" PRId64 ",\"duty_permille\":%d,\"vbuf_mv\":%d,"
+                                 "\"readback_valid\":%s,\"readback_count\":%" PRId64 ",\"duty_permille\":%d,"
+                                 "\"peak_duty_permille\":%d,\"vbuf_mv\":%d,"
                                  "\"drive_cmd\":%d,\"pwm1_high\":%d,\"pwm2_high\":%d,\"pwm_samples\":%d}",
                                  count, sample_age_us, quiet ? "true" : "false", requested ? "true" : "false",
                                  driving ? "true" : "false", target, diag.attempts, diag.start_count, diag.stop_count,
                                  diag.returned ? "true" : "false", diag.fault ? diag.fault : "",
-                                 diag.readback_valid ? "true" : "false", diag.readback_count, diag.duty, diag.vbuf_mv,
+                                 diag.readback_valid ? "true" : "false", diag.readback_count, diag.duty,
+                                 diag.peak_duty, diag.vbuf_mv,
                                  diag.command_level, diag.pwm1_high, diag.pwm2_high, DRIVE_READBACK_SAMPLES);
     if (written < 0 || (size_t)written >= capacity) {
         return ESP_ERR_INVALID_SIZE;
@@ -223,9 +227,9 @@ static void log_drive_readback(bool available, int16_t duty, int64_t count, int 
              duty, count, vbuf_mv, command, pwm1_high, pwm2_high, DRIVE_READBACK_SAMPLES);
 }
 
-static esp_err_t stop_drive(mosaico_drive_gen_handle_t drive, bool *driving)
+static esp_err_t stop_drive(mosaico_drive_gen_handle_t drive, return_drive_t *state)
 {
-    if (!*driving) {
+    if (!state->driving) {
         return ESP_OK;
     }
     const esp_err_t err = mosaico_drive_gen_set_mode(drive, MOSAICO_DRIVE_GEN_MODE_HARVEST);
@@ -236,7 +240,8 @@ static esp_err_t stop_drive(mosaico_drive_gen_handle_t drive, bool *driving)
     portENTER_CRITICAL(&sample_lock);
     published.drive_deadline_us = 0;
     portEXIT_CRITICAL(&sample_lock);
-    *driving = false;
+    state->driving = false;
+    state->applied_duty = 0;
     return ESP_OK;
 }
 
@@ -259,7 +264,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
             0
         };
         state->readback_logged = false;
-        return stop_drive(drive, &state->driving);
+        return stop_drive(drive, state);
     }
     if (!state->driving && !quiet && !motion->started) {
         return ESP_OK;
@@ -278,7 +283,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
     }
     if (duty == 0) {
         const bool at_target = state->driving && motion->stop == CRANK_RETURN_OK;
-        const esp_err_t err = stop_drive(drive, &state->driving);
+        const esp_err_t err = stop_drive(drive, state);
         if (at_target && err == ESP_OK) {
             portENTER_CRITICAL(&sample_lock);
             published.diagnostics.returned = true;
@@ -325,19 +330,30 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         ESP_LOGE(TAG, "H2 return stopped: output lease expired");
     }
     if (!can_drive) {
-        return stop_drive(drive, &state->driving);
+        return stop_drive(drive, state);
     }
 
     /* The BSP is already in DRIVE, so this update only changes PWM. A watchdog
      * cutoff between arming and this call cannot be undone by this call. */
-    const esp_err_t err = mosaico_drive_gen_set_drive(drive, duty);
-    if (err != ESP_OK) {
-        stop_with_fault(esp_err_to_name(err));
-    } else if (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US) {
+    if (state->applied_duty != duty) {
+        const esp_err_t err = mosaico_drive_gen_set_drive_brake(drive, duty);
+        if (err != ESP_OK) {
+            stop_with_fault(esp_err_to_name(err));
+            return err;
+        }
+        state->applied_duty = duty;
+        const int magnitude = duty > 0 ? duty : -duty;
+        portENTER_CRITICAL(&sample_lock);
+        if (magnitude > published.diagnostics.peak_duty) {
+            published.diagnostics.peak_duty = magnitude;
+        }
+        portEXIT_CRITICAL(&sample_lock);
+    }
+    if (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US) {
         log_drive_readback(state->readback_available, duty, encoder->count, sample->vbuf_mv);
         state->readback_logged = true;
     }
-    return err;
+    return ESP_OK;
 }
 
 static void release_crank(mosaico_drive_gen_handle_t drive)

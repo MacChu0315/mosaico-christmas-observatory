@@ -14,6 +14,7 @@ typedef enum {
 
 typedef struct {
     bool started;
+    bool moving;
     int64_t started_us;
     int64_t progress_us;
     int64_t furthest_count;

@@ -8,7 +8,7 @@ static void check_motion(int direction)
 {
     crank_return_t state = {0};
     assert(crank_return_duty(&state, 10000, 800, 0, 0, 0) == 0);
-    assert(crank_return_duty(&state, 20000, 800, 0, direction, 0) == direction * 20);
+    assert(crank_return_duty(&state, 20000, 800, 0, direction, 0) == direction * 40);
     for (int i = 1; i < 16; ++i) {
         const int16_t duty = crank_return_duty(&state, 20000 + i * 10000, 800 - i * 10, 0, direction, -1000);
         assert(duty * direction > 0 && duty * direction <= 240);
@@ -16,6 +16,21 @@ static void check_motion(int direction)
     assert(crank_return_duty(&state, 180000, 1, 0, direction, -800) == direction * 120);
     assert(crank_return_duty(&state, 190000, -4, 0, direction, -500) == 0);
     assert(state.stop == CRANK_RETURN_OK);
+}
+
+static void check_starting_friction(void)
+{
+    crank_return_t state = {0};
+    for (int i = 1; i <= 12; ++i) {
+        assert(crank_return_duty(&state, i * 10000, 800, 0, -1, 0) == -i * 40);
+    }
+    assert(!state.moving);
+    assert(crank_return_duty(&state, 130000, 797, 0, -1, 0) == -480);
+    assert(crank_return_duty(&state, 140000, 796, 0, -1, 0) == -240);
+    assert(state.moving);
+    assert(crank_return_duty(&state, 380000, 796, 0, -1, 0) == -240);
+    assert(crank_return_duty(&state, 390000, 796, 0, -1, 0) == 0);
+    assert(state.stop == CRANK_RETURN_STALLED);
 }
 
 static void check_motion_faults(void)
@@ -52,8 +67,9 @@ int main(void)
 {
     check_motion(1);
     check_motion(-1);
+    check_starting_friction();
     check_motion_faults();
     check_timeout_while_moving();
-    puts("PASS: H2 return direction, deceleration, arrival, stall, wrong-way, speed and timeout");
+    puts("PASS: H2 return startup, direction, deceleration, arrival, stall, wrong-way, speed and timeout");
     return 0;
 }
