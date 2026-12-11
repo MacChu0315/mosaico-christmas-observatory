@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "app_telescope.h"
+#include "opening.h"
 #include "sky_renderer.h"
 #define GSP_BUNDLE_ENABLE_RAW_IDS
 #include "bundle_gsp.h"
@@ -14,6 +15,11 @@ typedef struct {
     uint16_t *pixels;
     atomic_bool busy;
 } frame_t;
+typedef enum {
+    OPENING_STARTING,
+    OPENING_PLAYING,
+    OPENING_COMPLETE,
+} opening_state_t;
 struct app_telescope {
     esp_gsp_handle_t ui;
     app_observation_t *model;
@@ -22,6 +28,8 @@ struct app_telescope {
     frame_t frames[FRAME_POOL_SIZE];
     void *timer;
     uint64_t last_ms;
+    uint32_t opening_elapsed_ms;
+    opening_state_t opening;
     app_observation_snapshot_t snapshot;
     esp_gsp_err_t last_error;
     unsigned frames_sent, frames_skipped;
@@ -47,7 +55,11 @@ static void paint(struct app_telescope *s)
         ++s->frames_skipped;
         return;
     }
-    sky_renderer_frame(s->renderer, &s->snapshot, f->pixels);
+    if (s->opening == OPENING_COMPLETE) {
+        sky_renderer_frame(s->renderer, &s->snapshot, f->pixels);
+    } else {
+        opening_render(s->opening_elapsed_ms, s->renderer, &s->snapshot, f->pixels);
+    }
     esp_gsp_err_t err = esp_gsp_canvas_try_push(s->ui, GSP_OBSERVATORY_BIND_SKY, f->pixels,
                                                 TELESCOPE_WIDTH * 2, frame_released, f);
     if (err != ESP_GSP_OK) {
@@ -61,6 +73,35 @@ static void paint(struct app_telescope *s)
         ++s->frames_sent;
     }
 }
+
+static void tick_opening(struct app_telescope *s, uint64_t elapsed)
+{
+    if (s->opening == OPENING_STARTING) {
+        s->opening = OPENING_PLAYING;
+    } else {
+        const uint32_t remaining = OPENING_DURATION_MS - s->opening_elapsed_ms;
+        s->opening_elapsed_ms += elapsed < remaining ? (uint32_t)elapsed : remaining;
+    }
+    if (s->platform.command_return) {
+        s->platform.command_return(s->platform.ctx, false, s->snapshot.return_target_count);
+    }
+
+    if (s->opening_elapsed_ms == OPENING_DURATION_MS) {
+        /* A fresh origin discards motion during playback without advancing the observation clock. */
+        int64_t count = s->snapshot.last_encoder_count;
+        bool allowed = false;
+        if (!s->platform.sample_encoder || s->platform.sample_encoder(s->platform.ctx, &count, &allowed)) {
+            if (app_observation_bind_encoder(s->model, count) == APP_OBSERVATION_OK) {
+                (void)app_observation_get_snapshot(s->model, &s->snapshot);
+                s->opening = OPENING_COMPLETE;
+            } else {
+                s->last_error = ESP_GSP_ERR_INVALID_ARG;
+            }
+        }
+    }
+    paint(s);
+}
+
 static void tick(esp_gsp_handle_t ui, void *ctx)
 {
     (void)ui;
@@ -71,6 +112,10 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     uint64_t now = s->platform.clock_ms ? s->platform.clock_ms(s->platform.ctx) : s->last_ms + FRAME_MS;
     uint64_t elapsed = now >= s->last_ms ? now - s->last_ms : 0;
     s->last_ms = now;
+    if (s->opening != OPENING_COMPLETE) {
+        tick_opening(s, elapsed);
+        return;
+    }
     uint32_t dt = (uint32_t)(elapsed > 250 ? 250 : elapsed);
     int64_t count = s->snapshot.last_encoder_count;
     bool allowed = false;

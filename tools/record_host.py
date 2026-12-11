@@ -138,6 +138,19 @@ def main():
 
                 capabilities = call("capabilities")
                 (output / "capabilities.json").write_text(json.dumps(capabilities, indent=2) + "\n")
+                mark("opening playback")
+                if not args.initial_only:
+                    hold(0.6)
+                    mark("crank during opening; discard this motion on entry")
+                    drag(390, 230, 0.8)
+                    pointer(230, False)
+                initial = "round=0 encounter=asteroid phase=0 zoom=0.000 count="
+                await_log(initial)
+                if not args.initial_only:
+                    log = (output / "backend.txt").read_text()
+                    first_count = re.search(re.escape(initial) + r"(-?\d+)", log)
+                    if first_count is None or int(first_count[1]) <= 0:
+                        raise AssertionError("opening motion did not reach the fresh encoder baseline")
                 mark("initial sky")
                 hold(1)
                 capture("01_initial")

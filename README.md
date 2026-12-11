@@ -30,7 +30,7 @@ Host 构建需要 Python 3.10+、CMake 3.20+、C11 编译器及完整的 GSP 1.5
 按终端提示打开交互预览。需要短时间无界面运行时，可使用：
 
 ```sh
-python mosaico.py project sim --project projects/christmas_observatory --headless --duration 3
+python mosaico.py project sim --project projects/christmas_observatory --headless --duration 10
 ```
 
 验收拖动、停手、彩蛋及回程时，保持原生后端入口；`--scene`、`--scene-only` 等静态
@@ -52,6 +52,10 @@ python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_obse
 `0x6000` 字节的空间上限。
 
 ## 怎么操作
+
+进入应用后先播放一次约 7.5 秒的 B 版几何剪纸开场。深夜值守、平安夜日历和贴近目镜
+依次叠化，最后衔接程序绘制的初始星空。开场中的摇动不计入观测。播放结束并取得
+有效编码器读数后，摇柄开始控制倍率。
 
 在设备上，把 Drive & Generate 模块接到左侧 H2。第一次有效转动决定放大的方向，
 中途停手保持当前倍率，反转可缩小。到达最大倍率后，小行星停留 3.5 秒，圣诞老人停留
@@ -77,7 +81,8 @@ Host 操作如下。
 | 位置 | 职责 |
 | --- | --- |
 | `components/app_observation` | 与平台无关的观测状态：倍率、彩蛋次序、停留时间、回程目标。 |
-| `components/app_telescope` | 把状态绘制到 GSP canvas，管理帧缓冲、计时与平台回调。 |
+| `components/app_telescope` | 播放开场并绘制观测画面，管理 GSP canvas、帧缓冲和平台回调。 |
+| `components/app_telescope/art/opening` | B 版开场的三张 RGB565 画面。 |
 | `components/app_telescope/host` | 原生 Host 入口，模拟鼠标输入、编码器和回程。 |
 | `components/app_telescope/ui/main.json` | GSP 场景；构建生成的 bindings 与 bundle 留在构建目录。 |
 | `components/app_display`、`components/app_config` | 保留设备显示适配与 Vibe Mode 共享配置入口。 |
@@ -104,10 +109,10 @@ Git hooks、格式规则与项目检查见 [`tools/quality/README.md`](tools/qua
 
 本版用 ESP32-S31 应用固件和原生 GSP Host 验收画面与输入。设备端使用左侧 H2
 编码器和演出计时控制主动回程。力反馈仍待接入。
-开场漫画和驯鹿彩蛋也尚未加入。
+B 版开场用于进场展示，驯鹿彩蛋尚未加入。
 
 原生验收截图、录屏和 Host 帧统计反映本次模拟器运行，不能代表 Mosaico 实机帧率、
 内存余量、供电表现或回程手感。后续真机接入需要单独验证这些项目。
 
-本次可复查的运行记录、实际截图和复现命令见
+原型的运行记录、截图和复现命令见
 [`validation/README.md`](validation/README.md)。

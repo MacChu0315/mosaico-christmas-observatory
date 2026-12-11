@@ -32,6 +32,10 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 `app_telescope_read()` 返回数值快照，包括观测状态、最后一个错误和提交/跳帧计数。
 这些统计只描述当前运行后端。
 
+每个新建的控制器先用同一个 canvas 播放一次 [B 版开场](art/opening/README.md)。播放期间
+观测时间停在零，控制器始终要求停止主动回程。最后 1200 ms 显示 `sky_renderer_frame()`
+绘出的初始星空，结束时用新采样建立摇柄基准。若暂时读不到编码器，保持初始星空直到读数有效。
+
 创建时输出句柄必须初始化为 `NULL`；重复创建到非空句柄会失败。
 创建、读取和清理由同一所有者串行调用，不支持 ISR 或并发访问。
 清理前先停止应用回调分发，再调用 `app_telescope_destroy()`，最后关闭借用的 GSP UI。
