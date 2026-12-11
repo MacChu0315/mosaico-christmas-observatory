@@ -3,6 +3,7 @@
 #include "sky_renderer.h"
 #define GSP_BUNDLE_ENABLE_RAW_IDS
 #include "bundle_gsp.h"
+#include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -93,10 +94,10 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     }
     if (s->last_phase != (int)s->snapshot.phase) {
         s->last_phase = (int)s->snapshot.phase;
-        fprintf(stderr, "observatory: round=%u encounter=%s phase=%d zoom=%.3f count=%lld\n",
+        fprintf(stderr, "observatory: round=%" PRIu32 " encounter=%s phase=%d zoom=%.3f count=%" PRId64 "\n",
                 s->snapshot.round_index,
                 s->snapshot.encounter == APP_OBSERVATION_ENCOUNTER_ASTEROID ? "asteroid" : "santa",
-                s->last_phase, s->snapshot.zoom01, (long long)s->snapshot.last_encoder_count);
+                s->last_phase, s->snapshot.zoom01, s->snapshot.last_encoder_count);
     }
     paint(s);
 }

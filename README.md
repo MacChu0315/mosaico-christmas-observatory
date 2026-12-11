@@ -35,6 +35,21 @@ python mosaico.py project sim --project projects/christmas_observatory --headles
 验收拖动、停手、彩蛋及回程时，保持原生后端入口；`--scene`、`--scene-only` 等静态
 场景预览模式不执行应用的 C 交互逻辑。
 
+## 构建设备应用
+
+从 Vibe 工作区根目录运行，`IDF_PATH` 指向提交为
+`7b9cc1ac79f865983f59bb8ff3ff43eb74ff1dbe` 的 ESP-IDF 工作树。
+
+```sh
+build_runner=submodule/esp-mosaico-utils/mosaico-tools/skills/idf-low-noise-build/scripts/idf_low_noise_build.py
+python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_observatory doctor
+python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_observatory build
+```
+
+应用镜像生成在 `build/christmas_observatory.bin`。默认构建面向使用 retained Vibe Mode
+的设备，System Update 沿用设备上的 bootloader。显式构建 bootloader 时仍会检查
+`0x6000` 字节的空间上限。
+
 ## 怎么操作
 
 | 操作 | 当前行为 |
@@ -79,8 +94,8 @@ Git hooks、格式规则与项目检查见 [`tools/quality/README.md`](tools/qua
 
 ## 当前验收边界
 
-本版用于验收原生 GSP 的画面、输入和演出节奏。**尚未完成 ESP-IDF 固件构建、烧录或
-实机验证**；没有接入真实编码器、电机控制、松手识别或力反馈。
+本版已通过 ESP32-S31 应用固件构建，可在原生 GSP Host 验收画面、输入和演出节奏。
+**尚未烧录或实机验证**。真实编码器、电机控制、松手识别和力反馈仍待接入。
 开场漫画和驯鹿彩蛋也尚未加入。
 
 原生验收截图、录屏和 Host 帧统计反映本次模拟器运行，不能代表 Mosaico 实机帧率、
