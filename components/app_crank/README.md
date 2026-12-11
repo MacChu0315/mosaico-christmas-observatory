@@ -29,3 +29,8 @@ ESP_ERROR_CHECK_WITHOUT_ABORT(app_crank_start());
 ESP Timer 每 10 ms 检查 60 ms 的电机工作任务期限，超时拉低左侧 H2 的 `DRIVE_CMD`。
 检测到故障后，本轮和后续轮次仍可用手摇完成回程，主动输出须重启后才能重新启用。
 每次持续回程记录一次 H2 控制脚与 PWM 引脚读数。日志中的 `VBUF` 是储能电容电压。
+即使串口丢失日志，也可以用只读 RPC 读取当前计数、最后一次回程的起止计数、故障和引脚读数。
+
+```sh
+python3 mosaico.py iris rpc 0x4f42 1 --project projects/christmas_observatory --json
+```

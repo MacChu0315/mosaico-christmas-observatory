@@ -2,10 +2,12 @@
 #include "app_crank.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 
 #include "crank_encoder.h"
 #include "crank_return.h"
 #include "driver/gpio.h"
+#include "esp_iris.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
@@ -20,6 +22,9 @@ enum {
     COMMAND_TIMEOUT_US = 160000,
     DRIVE_WATCHDOG_US = 60000,
     DRIVE_READBACK_AFTER_US = 100000,
+    DRIVE_READBACK_SAMPLES = 64,
+    CRANK_SERVICE_ID = 0x4f42,
+    READ_STATUS_METHOD_ID = 1,
     REOPEN_DELAY_MS = 500,
     DISCOVERY_TIMEOUT_MS = 800,
     TASK_STACK_BYTES = 4096,
@@ -34,12 +39,28 @@ static const gpio_num_t H2_PWM2 = GPIO_NUM_12;
 static TaskHandle_t crank_task;
 static esp_timer_handle_t drive_watchdog;
 static portMUX_TYPE sample_lock = portMUX_INITIALIZER_UNLOCKED;
+typedef struct {
+    const char *fault;
+    int64_t start_count;
+    int64_t stop_count;
+    int64_t readback_count;
+    uint32_t attempts;
+    int duty;
+    int vbuf_mv;
+    int command_level;
+    int pwm1_high;
+    int pwm2_high;
+    bool readback_valid;
+    bool returned;
+} crank_diagnostics_t;
+
 static struct {
     int64_t count;
     int64_t sampled_at_us;
     int64_t return_target;
     int64_t requested_at_us;
     int64_t drive_deadline_us;
+    crank_diagnostics_t diagnostics;
     bool polling_started;
     bool quiet;
     bool faulted;
@@ -51,6 +72,41 @@ typedef struct {
     bool readback_available;
     bool readback_logged;
 } return_drive_t;
+
+static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
+                                 uint8_t *response, size_t capacity, size_t *size, void *ctx)
+{
+    (void)ctx;
+    if (request->payload_size != 0) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    portENTER_CRITICAL(&sample_lock);
+    const crank_diagnostics_t diag = published.diagnostics;
+    const int64_t count = published.count;
+    const int64_t sampled_at_us = published.sampled_at_us;
+    const int64_t target = published.return_target;
+    const bool quiet = published.quiet;
+    const bool driving = published.drive_deadline_us > 0;
+    const bool requested = published.requested_at_us > 0;
+    portEXIT_CRITICAL(&sample_lock);
+    const int64_t sample_age_us = sampled_at_us > 0 ? esp_timer_get_time() - sampled_at_us : -1;
+    const int written = snprintf((char *)response, capacity,
+                                 "{\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
+                                 "\"requested\":%s,\"driving\":%s,\"target\":%" PRId64 ",\"attempts\":%" PRIu32 ","
+                                 "\"start_count\":%" PRId64 ",\"stop_count\":%" PRId64 ",\"returned\":%s,\"fault\":\"%s\","
+                                 "\"readback_valid\":%s,\"readback_count\":%" PRId64 ",\"duty_permille\":%d,\"vbuf_mv\":%d,"
+                                 "\"drive_cmd\":%d,\"pwm1_high\":%d,\"pwm2_high\":%d,\"pwm_samples\":%d}",
+                                 count, sample_age_us, quiet ? "true" : "false", requested ? "true" : "false",
+                                 driving ? "true" : "false", target, diag.attempts, diag.start_count, diag.stop_count,
+                                 diag.returned ? "true" : "false", diag.fault ? diag.fault : "",
+                                 diag.readback_valid ? "true" : "false", diag.readback_count, diag.duty, diag.vbuf_mv,
+                                 diag.command_level, diag.pwm1_high, diag.pwm2_high, DRIVE_READBACK_SAMPLES);
+    if (written < 0 || (size_t)written >= capacity) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    *size = (size_t)written;
+    return ESP_OK;
+}
 
 static bool sample_encoder(void *ctx, int64_t *count, bool *allowed)
 {
@@ -97,10 +153,14 @@ const app_telescope_platform_t *app_crank_platform(void)
     return &platform;
 }
 
-static void latch_fault_locked(void)
+static void latch_fault_locked(const char *reason)
 {
     (void)gpio_set_level(H2_DRIVE_CMD, 0);
     published.drive_deadline_us = 0;
+    if (!published.faulted) {
+        published.diagnostics.fault = reason;
+        published.diagnostics.stop_count = published.count;
+    }
     published.faulted = true;
 }
 
@@ -112,7 +172,7 @@ static void check_drive_deadline(void *arg)
     portENTER_CRITICAL(&sample_lock);
     const bool expired = published.drive_deadline_us > 0 && now_us >= published.drive_deadline_us;
     if (expired) {
-        latch_fault_locked();
+        latch_fault_locked("output lease expired");
     }
     portEXIT_CRITICAL(&sample_lock);
     if (expired) {
@@ -123,7 +183,7 @@ static void check_drive_deadline(void *arg)
 static void stop_with_fault(const char *reason)
 {
     portENTER_CRITICAL(&sample_lock);
-    latch_fault_locked();
+    latch_fault_locked(reason);
     portEXIT_CRITICAL(&sample_lock);
     ESP_LOGW(TAG, "H2 return stopped: %s", reason);
 }
@@ -136,22 +196,31 @@ static bool enable_drive_readback(void)
 
 static void log_drive_readback(bool available, int16_t duty, int64_t count, int vbuf_mv)
 {
-    if (!available) {
-        ESP_LOGI(TAG, "H2 return output: duty=%d count=%" PRId64 " VBUF=%d mV, pin readback unavailable",
-                 duty, count, vbuf_mv);
-        return;
+    int pwm1_high = -1;
+    int pwm2_high = -1;
+    int command = -1;
+    if (available) {
+        enum { SPACING_US = 7 };
+        pwm1_high = 0;
+        pwm2_high = 0;
+        command = gpio_get_level(H2_DRIVE_CMD);
+        for (unsigned i = 0; i < DRIVE_READBACK_SAMPLES; ++i) {
+            pwm1_high += gpio_get_level(H2_PWM1) != 0;
+            pwm2_high += gpio_get_level(H2_PWM2) != 0;
+            esp_rom_delay_us(SPACING_US);
+        }
     }
-    enum { READBACK_SAMPLES = 64, SPACING_US = 7 };
-    unsigned pwm1_high = 0;
-    unsigned pwm2_high = 0;
-    const int command = gpio_get_level(H2_DRIVE_CMD);
-    for (unsigned i = 0; i < READBACK_SAMPLES; ++i) {
-        pwm1_high += gpio_get_level(H2_PWM1) != 0;
-        pwm2_high += gpio_get_level(H2_PWM2) != 0;
-        esp_rom_delay_us(SPACING_US);
-    }
-    ESP_LOGI(TAG, "H2 return output: duty=%d count=%" PRId64 " VBUF=%d mV CMD=%d PWM-high=%u/%u of %d",
-             duty, count, vbuf_mv, command, pwm1_high, pwm2_high, READBACK_SAMPLES);
+    portENTER_CRITICAL(&sample_lock);
+    published.diagnostics.readback_valid = available;
+    published.diagnostics.readback_count = count;
+    published.diagnostics.duty = duty;
+    published.diagnostics.vbuf_mv = vbuf_mv;
+    published.diagnostics.command_level = command;
+    published.diagnostics.pwm1_high = pwm1_high;
+    published.diagnostics.pwm2_high = pwm2_high;
+    portEXIT_CRITICAL(&sample_lock);
+    ESP_LOGI(TAG, "H2 return output: duty=%d count=%" PRId64 " VBUF=%d mV CMD=%d PWM-high=%d/%d of %d",
+             duty, count, vbuf_mv, command, pwm1_high, pwm2_high, DRIVE_READBACK_SAMPLES);
 }
 
 static esp_err_t stop_drive(mosaico_drive_gen_handle_t drive, bool *driving)
@@ -208,10 +277,16 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         stop_with_fault(reasons[motion->stop]);
     }
     if (duty == 0) {
-        if (state->driving && motion->stop == CRANK_RETURN_OK) {
+        const bool at_target = state->driving && motion->stop == CRANK_RETURN_OK;
+        const esp_err_t err = stop_drive(drive, &state->driving);
+        if (at_target && err == ESP_OK) {
+            portENTER_CRITICAL(&sample_lock);
+            published.diagnostics.returned = true;
+            published.diagnostics.stop_count = encoder->count;
+            portEXIT_CRITICAL(&sample_lock);
             ESP_LOGI(TAG, "H2 returned to target: count=%" PRId64, encoder->count);
         }
-        return stop_drive(drive, &state->driving);
+        return err;
     }
 
     if (!state->driving) {
@@ -222,6 +297,13 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
             return err;
         }
         state->driving = true;
+        portENTER_CRITICAL(&sample_lock);
+        const uint32_t attempts = published.diagnostics.attempts + 1;
+        published.diagnostics = (crank_diagnostics_t) {
+            .attempts = attempts,
+            .start_count = encoder->count,
+        };
+        portEXIT_CRITICAL(&sample_lock);
         ESP_LOGI(TAG, "H2 return started: count=%" PRId64 ", target=%" PRId64, encoder->count, target);
     }
 
@@ -229,7 +311,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
     portENTER_CRITICAL(&sample_lock);
     const bool expired = published.drive_deadline_us > 0 && arm_time_us >= published.drive_deadline_us;
     if (expired) {
-        latch_fault_locked();
+        latch_fault_locked("output lease expired");
     }
     const int64_t command_deadline_us = published.requested_at_us + COMMAND_TIMEOUT_US;
     const bool can_drive = !published.faulted && published.requested_at_us > 0 &&
@@ -381,5 +463,6 @@ esp_err_t app_crank_start(void)
         (void)esp_timer_delete(drive_watchdog);
         return ESP_ERR_NO_MEM;
     }
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_iris_rpc_register(CRANK_SERVICE_ID, READ_STATUS_METHOD_ID, read_status_rpc, NULL));
     return ESP_OK;
 }
