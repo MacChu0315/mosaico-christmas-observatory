@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.20)
+project(observatory_backend LANGUAGES C)
+
+if(NOT ESP_GSP_COMPONENT_DIR AND DEFINED ENV{ESP_GSP_COMPONENT_DIR})
+    set(ESP_GSP_COMPONENT_DIR "$ENV{ESP_GSP_COMPONENT_DIR}")
+endif()
+if(NOT ESP_GSP_COMPONENT_DIR)
+    foreach(candidate IN ITEMS
+            "${CMAKE_CURRENT_LIST_DIR}/../../../managed_components/espressif__esp-gsp")
+        get_filename_component(candidate "${candidate}" ABSOLUTE)
+        if(EXISTS "${candidate}/tools/sim_bridge/CMakeLists.txt")
+            set(ESP_GSP_COMPONENT_DIR "${candidate}")
+            break()
+        endif()
+    endforeach()
+endif()
+if(NOT EXISTS "${ESP_GSP_COMPONENT_DIR}/tools/sim_bridge/CMakeLists.txt")
+    message(FATAL_ERROR
+        "Install espressif/esp-gsp first, or set ESP_GSP_COMPONENT_DIR")
+endif()
+
+add_subdirectory("${ESP_GSP_COMPONENT_DIR}/tools/sim_bridge" sim_bridge)
+gsp_add_backend(observatory_backend
+    SOURCES ../app_telescope.c ../sky_renderer.c ../art/santa_pixels.c ../art/asteroid_pixels.c ../../app_observation/app_observation.c platform_pc.c
+    INCLUDE_DIRECTORIES ../include ../../app_observation/include
+    SCENES ../ui/main.json)
+
+target_compile_features(observatory_backend PRIVATE c_std_11)
+target_compile_options(observatory_backend PRIVATE -Wall -Wextra)
+target_link_libraries(observatory_backend PRIVATE m)

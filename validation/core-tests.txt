@@ -1,0 +1,6 @@
+$ gcc -std=c11 -Wall -Wextra -Werror -pedantic -Icomponents/app_observation/include components/app_observation/app_observation.c tests/test_observation.c -o /tmp/observatory-test
+$ /tmp/observatory-test
+PASS: 7 observation behavior tests
+$ gcc -std=c11 -Wall -Wextra -Werror -pedantic -Icomponents/app_observation/include components/app_observation/app_observation.c tests/test_observation.c -g -fsanitize=address,undefined -fno-omit-frame-pointer -o /tmp/observatory-test-san
+$ ASAN_OPTIONS=detect_leaks=0 /tmp/observatory-test-san
+PASS: 7 observation behavior tests

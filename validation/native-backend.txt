@@ -1,0 +1,11 @@
+observatory_host: drag upward to crank; release mid-way to hold; hold pointer at peak to delay return. Input and motor are simulated.
+observatory: round=0 encounter=asteroid phase=0 zoom=0.000 count=0
+observatory: round=0 encounter=asteroid phase=1 zoom=1.000 count=2520
+observatory: round=0 encounter=asteroid phase=2 zoom=1.000 count=2520
+observatory: round=0 encounter=asteroid phase=3 zoom=0.000 count=0
+observatory: round=1 encounter=santa phase=0 zoom=0.000 count=0
+observatory: round=1 encounter=santa phase=1 zoom=1.000 count=2520
+observatory: round=1 encounter=santa phase=2 zoom=1.000 count=2520
+observatory: round=1 encounter=santa phase=3 zoom=0.000 count=0
+observatory: round=2 encounter=asteroid phase=0 zoom=0.000 count=0
+observatory_host: frames=287 skipped=0 last_error=0

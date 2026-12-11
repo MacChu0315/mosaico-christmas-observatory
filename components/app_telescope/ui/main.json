@@ -1,0 +1,21 @@
+{
+  "screen": "observatory",
+  "w": 480,
+  "h": 480,
+  "screen_bg": "#020406",
+  "font": "fonts/DejaVuSans.ttf",
+  "objects": [
+    {
+      "type": "image",
+      "parent": -1,
+      "name": "sky",
+      "x": 0,
+      "y": 0,
+      "w": 480,
+      "h": 480,
+      "image": "canvas.png",
+      "codec": "lossless",
+      "bind": "sky"
+    }
+  ]
+}

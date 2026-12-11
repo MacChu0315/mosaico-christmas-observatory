@@ -1,0 +1,90 @@
+# 平安夜观测站 · Christmas Observatory
+
+这是面向 ESP-Mosaico 的 **GSP 1.5.1 原生 Host 交互原型**。观测逻辑和绘制使用 C，
+由官方 `sim_bridge` 与模拟器执行，画面按 Mosaico 的 **480 × 480、RGB565** 目标运行。
+当前输入与回程电机均由 Host 模拟；设备编码器、电机还没有接入。
+
+工作区基于 `esp-mosaico-vibe` 的 `feat/add_educate_kit` 分支，基线提交为
+[`701981c9e970aa304a671542339799837812e82a`](https://github.com/esp-mosaico/esp-mosaico-vibe/tree/701981c9e970aa304a671542339799837812e82a)。
+应用保留在该工作区的 `projects/christmas_observatory`，依赖固定版本的 utils 与 BSP；
+单独复制本目录时，需要恢复这些依赖及相对路径。
+
+## 启动预览
+
+从 **vibe 工作区根目录**运行：
+
+```sh
+python mosaico.py project sim --project projects/christmas_observatory
+```
+
+Host 构建需要 Python 3.10+、CMake 3.20+、C11 编译器及完整的 GSP 1.5.1 组件。
+已有 IDF 解析出的组件时，runner 会从应用的 `managed_components` 查找。
+尚未安装 ESP-IDF 时，可将 `ESP_GSP_COMPONENT_DIR` 设置为完整的
+[官方 GSP 1.5.1 源码树](https://github.com/espressif/esp-gsp/tree/472207a3d4892706a16f6bafee6c6e0384645d85)
+的绝对路径，再运行同一命令；源码提交应为
+`472207a3d4892706a16f6bafee6c6e0384645d85`，并包含 `tools/sim_bridge/`。
+这条 Host 路径不要求先完成固件构建。
+
+官方 runner 解析匹配的 `gspc 0.6.1` 与 `sim 1.5.1`，首次运行可能下载工具。
+按终端提示打开交互预览。需要短时间无界面运行时，可使用：
+
+```sh
+python mosaico.py project sim --project projects/christmas_observatory --headless --duration 3
+```
+
+验收拖动、停手、彩蛋及回程时，保持原生后端入口；`--scene`、`--scene-only` 等静态
+场景预览模式不执行应用的 C 交互逻辑。
+
+## 怎么操作
+
+| 操作 | 当前行为 |
+| --- | --- |
+| 在画面内按住鼠标，向上拖动 | 模拟手摇推进。累计向上拖动 315 px 到达本轮最大倍率，可分多次完成。 |
+| 中途松开鼠标 | 倍率保持。可将指针移回下方，再按住向上拖动。 |
+| 达到最大倍率 | 开始演出：小行星至少停留 3.5 秒，圣诞老人至少停留 5 秒。 |
+| 到顶后松开鼠标 | 显式允许模拟回程；若演出时间尚未满足，先等演出完成。 |
+| 回程时按住鼠标并保持不动 | 模拟回程暂停，视野也停住；再次松开继续。 |
+| 完成回程 | 视野回到起点，短暂停顿后开始下一轮。 |
+
+测试次序固定为 **第一轮小行星、第二轮圣诞老人，随后循环**，便于重复检查。
+星空放大和缩回都跟随模拟编码器的实际位移；回程计时本身不会推进视野。
+鼠标松开只代表 Host 提供了明确的回程许可，不能据此推定真机能够可靠检测松手。
+
+## 代码与素材
+
+| 位置 | 职责 |
+| --- | --- |
+| `components/app_observation` | 与平台无关的观测状态：倍率、彩蛋次序、停留时间、回程目标。 |
+| `components/app_telescope` | 把状态绘制到 GSP canvas，管理帧缓冲、计时与平台回调。 |
+| `components/app_telescope/host` | 原生 Host 入口，模拟鼠标输入、编码器和回程。 |
+| `components/app_telescope/ui/main.json` | GSP 场景；构建生成的 bindings 与 bundle 留在构建目录。 |
+| `components/app_display`、`components/app_config` | 保留设备显示适配与 Vibe Mode 共享配置入口。 |
+| `main` | 设备启动与依赖组装；当前传入 `NULL` 平台接口，没有设备摇把输入或电机输出。 |
+| `assets/source` | 圣诞老人、小行星的原始透明素材图。 |
+| `tools/compile_art.py` | 切分、对齐、缩放素材，输出 `art/` 中的帧 PNG、RGBA C 数组及初始 canvas 图，不覆盖原图。 |
+
+普通预览使用现有素材产物。更换原图后，可从应用目录执行
+`python tools/compile_art.py` 重新导出；该工具需要 Pillow。
+帧 PNG 用于检查导出效果，RGBA C 数组供原生渲染使用。
+
+依赖方向为 `main -> app_telescope -> app_observation / ESP-GSP`，以及
+`main -> app_display / app_config`。公共头文件放在各组件的 `include/` 中，
+内部状态由组件持有；通过句柄、上下文和数值快照协作，避免跨组件全局变量和循环依赖。
+第三方组件保留原名，通过工作区依赖和 override 管理，不直接修改 `managed_components/`。
+
+用户配置继续使用 Vibe Mode 的公共共享信息入口。凭据不得进入源码、日志或界面；
+配置缺失时保留 UI 与 Recovery，不擦除 NVS。详情见
+[`app_config`](components/app_config/README.md) 和 [`AGENTS.md`](AGENTS.md)。
+Git hooks、格式规则与项目检查见 [`tools/quality/README.md`](tools/quality/README.md)。
+
+## 当前验收边界
+
+本版用于验收原生 GSP 的画面、输入和演出节奏。**尚未完成 ESP-IDF 固件构建、烧录或
+实机验证**；没有接入真实编码器、电机控制、松手识别或力反馈。
+开场漫画和驯鹿彩蛋也尚未加入。
+
+原生验收截图、录屏和 Host 帧统计反映本次模拟器运行，不能代表 Mosaico 实机帧率、
+内存余量、供电表现或回程手感。后续真机接入需要单独验证这些项目。
+
+本次可复查的运行记录、实际截图和复现命令见
+[`validation/README.md`](validation/README.md)。

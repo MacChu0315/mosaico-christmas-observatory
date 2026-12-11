@@ -1,0 +1,42 @@
+[
+  {
+    "seconds": 0.521,
+    "event": "initial sky"
+  },
+  {
+    "seconds": 1.645,
+    "event": "crank to partial zoom"
+  },
+  {
+    "seconds": 4.733,
+    "event": "release midway; magnification holds"
+  },
+  {
+    "seconds": 6.836,
+    "event": "continue cranking to asteroid"
+  },
+  {
+    "seconds": 10.54,
+    "event": "hold grip at maximum beyond reveal duration"
+  },
+  {
+    "seconds": 13.541,
+    "event": "release grip; allow simulated motor return"
+  },
+  {
+    "seconds": 15.181,
+    "event": "hold grip during return; encoder stops"
+  },
+  {
+    "seconds": 20.709,
+    "event": "second observation: crank toward Santa"
+  },
+  {
+    "seconds": 29.684,
+    "event": "release grip; Santa waves while zoom reverses"
+  },
+  {
+    "seconds": 35.062,
+    "event": "PASS: native pointer flow completed both encounters"
+  }
+]

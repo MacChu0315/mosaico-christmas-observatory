@@ -1,0 +1,15 @@
+-- sim_bridge: using gspc 0.6.1 from GSPC_EXECUTABLE CMake variable
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /workspace/scratch/3a50c9444cb8/esp-mosaico-vibe/projects/christmas_observatory/build-sim
+[ 42%] Built target gsp_sim_bridge
+gspc: resource-usage bundle_bytes=4624 bundle=4.5KiB scenes=1 animation_frame_peak_bytes=0 animation_frame_peak=0B animation_frame_budget_bytes=2097152 image_cache_default=enabled image_cache_budget_bytes=0 reports=/workspace/scratch/3a50c9444cb8/esp-mosaico-vibe/projects/christmas_observatory/build-sim/observatory_backend_assets output=/workspace/scratch/3a50c9444cb8/esp-mosaico-vibe/projects/christmas_observatory/build-sim/observatory_backend_assets/app.gspb
+[ 42%] Built target observatory_backend_bundle
+[ 50%] Building C object CMakeFiles/observatory_backend.dir/workspace/scratch/3a50c9444cb8/esp-mosaico-vibe/projects/christmas_observatory/components/app_telescope/app_telescope.c.o
+[ 57%] Building C object CMakeFiles/observatory_backend.dir/workspace/scratch/3a50c9444cb8/esp-mosaico-vibe/projects/christmas_observatory/components/app_telescope/sky_renderer.c.o
+[ 64%] Linking C executable observatory_backend
+[100%] Built target observatory_backend
+I (gsp_deployable): Opened deployable GSPB: scenes=1 content=0xc02b78cd
+observatory_host: drag upward to crank; release mid-way to hold; hold pointer at peak to delay return. Input and motor are simulated.
+observatory: round=0 encounter=asteroid phase=0 zoom=0.000 count=0
+observatory_host: frames=11 skipped=0 last_error=0
