@@ -43,9 +43,10 @@ first update after create/reset also binds without moving zoom.
 | `SETTLE` | Keep zero zoom and keep sampling the encoder baseline. | Settling duration has elapsed. Begin the next round in `OBSERVE`. |
 
 The default maximum is 2520 counts (three turns at 840 counts per turn). Asteroid
-reveal lasts at least 3500 ms, Santa reveal at least 5000 ms, and settling lasts
-at least 700 ms. `round_index` is zero-based and wraps as an unsigned 32-bit
-value; even rounds are asteroid, odd rounds are Santa.
+reveal lasts at least 3500 ms by default. Santa, the box cat and the fishing
+astronaut each get at least 5000 ms by default. Settling lasts at least 700 ms.
+`round_index` is zero-based and wraps as an unsigned 32-bit value. The sequence
+repeats in order: asteroid, Santa, box cat, fishing astronaut.
 
 `elapsed_ms` is the elapsed interval since the preceding update, provided by the
 adapter, not an absolute timestamp. A snapshot's phase and total elapsed times

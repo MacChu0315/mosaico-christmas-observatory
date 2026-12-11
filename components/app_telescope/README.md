@@ -54,6 +54,8 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 状态模型的阶段、计数和时间约定见 [`app_observation`](../app_observation/README.md)。
 原型的启动方法、操作和验收边界见[项目说明](../../README.md)。
 
-美术原图位于 `assets/source`，`tools/compile_art.py` 负责切分、锚点对齐、缩放和
-RGBA 资源转换，输出到本组件 `art/`。修改美术应从原图开始，重新导出后检查帧效果；
-普通原生预览不需要重复导出。
+四组彩蛋使用 `assets/source/discoveries_b_v2` 的图集。`tools/discovery_assets.py`
+按图集顺序逐帧导出 128 × 128 RGBA，保留透明边与中心锚点，输出到 `art/discoveries`。
+`discovery_animation.c` 根据观测阶段选择姿态。动画计时只影响姿态，回程缩放仍由编码器决定。
+更换图集后运行 `python3 tools/discovery_assets.py convert`，再用原生预览检查效果。
+先前的美术原图与导出程序 `tools/compile_art.py` 用于复现旧版素材。

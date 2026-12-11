@@ -8,7 +8,16 @@
 #define DEFAULT_COUNTS_PER_OBSERVATION UINT32_C(2520)
 #define DEFAULT_ASTEROID_REVEAL_MS UINT32_C(3500)
 #define DEFAULT_SANTA_REVEAL_MS UINT32_C(5000)
+#define CAT_BOX_REVEAL_MS UINT32_C(5000)
+#define ASTRONAUT_FISHING_REVEAL_MS UINT32_C(5000)
 #define DEFAULT_SETTLE_MS UINT32_C(700)
+
+static const app_observation_encounter_t encounter_order[] = {
+    APP_OBSERVATION_ENCOUNTER_ASTEROID,
+    APP_OBSERVATION_ENCOUNTER_SANTA,
+    APP_OBSERVATION_ENCOUNTER_CAT_BOX,
+    APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING,
+};
 
 struct app_observation {
     app_observation_config_t config;
@@ -36,8 +45,18 @@ static uint64_t advance_time(uint64_t current, uint32_t elapsed_ms)
 
 static uint32_t reveal_duration(const app_observation_t *handle)
 {
-    return handle->state.encounter == APP_OBSERVATION_ENCOUNTER_ASTEROID ?
-           handle->config.asteroid_reveal_ms : handle->config.santa_reveal_ms;
+    switch (handle->state.encounter) {
+    case APP_OBSERVATION_ENCOUNTER_ASTEROID:
+        return handle->config.asteroid_reveal_ms;
+    case APP_OBSERVATION_ENCOUNTER_SANTA:
+        return handle->config.santa_reveal_ms;
+    case APP_OBSERVATION_ENCOUNTER_CAT_BOX:
+        return CAT_BOX_REVEAL_MS;
+    case APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING:
+        return ASTRONAUT_FISHING_REVEAL_MS;
+    default:
+        return UINT32_MAX;
+    }
 }
 
 static void enter_phase(app_observation_t *handle, app_observation_phase_t phase)
@@ -129,7 +148,7 @@ app_observation_status_t app_observation_reset(app_observation_t *handle)
     }
     memset(&handle->state, 0, sizeof(handle->state));
     handle->state.phase = APP_OBSERVATION_PHASE_OBSERVE;
-    handle->state.encounter = APP_OBSERVATION_ENCOUNTER_ASTEROID;
+    handle->state.encounter = encounter_order[0];
     return APP_OBSERVATION_OK;
 }
 
@@ -188,9 +207,8 @@ app_observation_status_t app_observation_update(app_observation_t *handle,
     case APP_OBSERVATION_PHASE_SETTLE:
         if (state->phase_elapsed_ms >= handle->config.settle_ms) {
             state->round_index++;
-            state->encounter = state->round_index % 2 == 0 ?
-                               APP_OBSERVATION_ENCOUNTER_ASTEROID :
-                               APP_OBSERVATION_ENCOUNTER_SANTA;
+            const size_t encounters = sizeof(encounter_order) / sizeof(encounter_order[0]);
+            state->encounter = encounter_order[state->round_index % encounters];
             enter_phase(handle, APP_OBSERVATION_PHASE_OBSERVE);
         }
         break;

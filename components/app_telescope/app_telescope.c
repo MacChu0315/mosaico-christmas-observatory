@@ -138,10 +138,16 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
         s->platform.command_return(s->platform.ctx, active, s->snapshot.return_target_count);
     }
     if (s->last_phase != (int)s->snapshot.phase) {
+        static const char *const encounter_names[APP_OBSERVATION_ENCOUNTER_COUNT] = {
+            [APP_OBSERVATION_ENCOUNTER_ASTEROID] = "asteroid",
+            [APP_OBSERVATION_ENCOUNTER_SANTA] = "santa",
+            [APP_OBSERVATION_ENCOUNTER_CAT_BOX] = "cat_box",
+            [APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING] = "astronaut_fishing",
+        };
         s->last_phase = (int)s->snapshot.phase;
         fprintf(stderr, "observatory: round=%" PRIu32 " encounter=%s phase=%d zoom=%.3f count=%" PRId64 "\n",
                 s->snapshot.round_index,
-                s->snapshot.encounter == APP_OBSERVATION_ENCOUNTER_ASTEROID ? "asteroid" : "santa",
+                encounter_names[s->snapshot.encounter],
                 s->last_phase, s->snapshot.zoom01, s->snapshot.last_encoder_count);
     }
     paint(s);

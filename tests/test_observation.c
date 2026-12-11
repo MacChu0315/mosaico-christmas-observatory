@@ -162,8 +162,28 @@ static void test_zero_and_settle_before_next_round(void)
     update(model, 2000, 700, false);
     state = snapshot(model);
     assert(state.round_index == 2);
-    assert(state.encounter == APP_OBSERVATION_ENCOUNTER_ASTEROID);
-    assert(state.phase == APP_OBSERVATION_PHASE_OBSERVE);
+    assert(state.encounter == APP_OBSERVATION_ENCOUNTER_CAT_BOX);
+
+    const app_observation_encounter_t following[] = {
+        APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING, APP_OBSERVATION_ENCOUNTER_ASTEROID,
+    };
+    for (unsigned i = 0; i < sizeof(following) / sizeof(following[0]); ++i) {
+        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_OBSERVE);
+        update(model, 4520, 50, true);
+        update(model, 4520, 4999, true);
+        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+        assert(!snapshot(model).return_requested);
+        update(model, 4520, 1, false);
+        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+        assert(snapshot(model).return_requested);
+        update(model, 4520, 0, true);
+        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_RETURN);
+        update(model, 2000, 16, true);
+        update(model, 2000, 700, false);
+        assert(snapshot(model).round_index == i + 3);
+        assert(snapshot(model).encounter == following[i]);
+        assert(snapshot(model).zoom_counts == 0);
+    }
     assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "sky_renderer.h"
-#include "art/art.h"
+#include "discovery_animation.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +9,21 @@
 #define STAR_COUNT 144
 #define APERTURE_RADIUS 226.0f
 #define PI_F 3.14159265359f
+
+extern const uint8_t telescope_discovery_asteroid[6 * DISCOVERY_FRAME_BYTES];
+extern const uint8_t telescope_discovery_santa[8 * DISCOVERY_FRAME_BYTES];
+extern const uint8_t telescope_discovery_cat_box[8 * DISCOVERY_FRAME_BYTES];
+extern const uint8_t telescope_discovery_astronaut_fishing[6 * DISCOVERY_FRAME_BYTES];
+
+static const struct {
+    const uint8_t *pixels;
+    float max_draw_size;
+} discoveries[APP_OBSERVATION_ENCOUNTER_COUNT] = {
+    [APP_OBSERVATION_ENCOUNTER_ASTEROID] = { telescope_discovery_asteroid, 94.0f },
+    [APP_OBSERVATION_ENCOUNTER_SANTA] = { telescope_discovery_santa, 84.0f },
+    [APP_OBSERVATION_ENCOUNTER_CAT_BOX] = { telescope_discovery_cat_box, 112.0f },
+    [APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING] = { telescope_discovery_astronaut_fishing, 112.0f },
+};
 
 typedef struct {
     float x, y, layer, brightness, phase;
@@ -156,34 +171,37 @@ static void galaxy(uint16_t *pixels, float cx, float cy, float scale, float alph
 
 /* Sampling two immutable RGBA sprite frames also blends their premultiplied
  * colors, so transparent borders cannot leave a dark fringe during transition. */
-static void sprite(uint16_t *pixels, const uint8_t *atlas, unsigned w, unsigned h,
-                   unsigned frame_a, unsigned frame_b, float mix, float cx, float cy,
-                   float draw_height, float opacity, float tilt)
+static void sprite(uint16_t *pixels, const uint8_t *atlas, discovery_pose_t pose,
+                   float cx, float cy, float draw_size, float opacity)
 {
-    if (draw_height < 1.5f || opacity <= 0) {
+    if (draw_size < 1.5f || opacity <= 0) {
         return;
     }
-    float scale = draw_height / h;
-    float width = w * scale;
-    int extent = (int)ceilf(fmaxf(width, draw_height) * 0.75f + 2);
-    float co = cosf(tilt), si = sinf(tilt);
-    size_t frame_bytes = (size_t)w * h * 4;
+    const float scale = draw_size / DISCOVERY_FRAME_SIZE;
+    const int extent = (int)ceilf(draw_size / 2);
+    const int x = (int)lroundf(cx);
+    const int y = (int)lroundf(cy);
+    const uint8_t *from = atlas + pose.from * DISCOVERY_FRAME_BYTES;
+    const uint8_t *to = atlas + pose.to * DISCOVERY_FRAME_BYTES;
     for (int dy = -extent; dy <= extent; ++dy) {
+        const int sy = (int)floorf(dy / scale + DISCOVERY_FRAME_SIZE / 2.0f);
+        if ((unsigned)sy >= DISCOVERY_FRAME_SIZE) {
+            continue;
+        }
         for (int dx = -extent; dx <= extent; ++dx) {
-            int sx = (int)floorf((co * dx + si * dy) / scale + w / 2.0f);
-            int sy = (int)floorf((-si * dx + co * dy) / scale + h / 2.0f);
-            if ((unsigned)sx >= w || (unsigned)sy >= h) {
+            const int sx = (int)floorf(dx / scale + DISCOVERY_FRAME_SIZE / 2.0f);
+            if ((unsigned)sx >= DISCOVERY_FRAME_SIZE) {
                 continue;
             }
-            size_t p = ((size_t)sy * w + (unsigned)sx) * 4;
-            const uint8_t *a = atlas + frame_a * frame_bytes + p;
-            const uint8_t *b = atlas + frame_b * frame_bytes + p;
-            float aa = a[3] * (1 - mix), ab = b[3] * mix;
+            const size_t p = ((size_t)sy * DISCOVERY_FRAME_SIZE + (unsigned)sx) * 4;
+            const uint8_t *a = from + p;
+            const uint8_t *b = to + p;
+            float aa = a[3] * (1 - pose.mix), ab = b[3] * pose.mix;
             float alpha = aa + ab;
             if (alpha < 1) {
                 continue;
             }
-            blend(pixels, (int)lroundf(cx) + dx, (int)lroundf(cy) + dy,
+            blend(pixels, x + dx, y + dy,
                   (unsigned)((a[0] * aa + b[0] * ab) / alpha),
                   (unsigned)((a[1] * aa + b[1] * ab) / alpha),
                   (unsigned)((a[2] * aa + b[2] * ab) / alpha),
@@ -195,37 +213,17 @@ static void sprite(uint16_t *pixels, const uint8_t *atlas, unsigned w, unsigned 
 static void target(uint16_t *pixels, const app_observation_snapshot_t *s)
 {
     float travel = exp2f(s->zoom01 * 5.0f);
-    float size = 2.7f * travel;
     float cx = 240 + 0.65f * travel;
     float cy = 240 + 0.95f * travel;
-    float time = (float)(s->total_elapsed_ms % 180000) / 1000;
     float opacity = 0.20f + 0.80f * smooth(0.18f, 0.72f, s->zoom01);
     if (s->zoom01 < 0.16f) {
         blend(pixels, (int)cx, (int)cy, 133, 137, 133, 0.45f);
         return;
     }
-    if (s->encounter == APP_OBSERVATION_ENCOUNTER_ASTEROID) {
-        float frame = fmodf(time * 0.48f, 8.0f);
-        unsigned a = (unsigned)frame;
-        sprite(pixels, telescope_asteroid_pixels, 112, 96, a, (a + 1) % 8,
-               smooth(0, 1, frame - a), cx, cy, size * 0.76f, opacity, 0);
-    } else {
-        unsigned a = 0, b = 0;
-        float mix = 0, tilt = 0;
-        if (s->phase == APP_OBSERVATION_PHASE_REVEAL) {
-            float t = s->phase_elapsed_ms / 1000.0f;
-            if (t >= 0.7f && t < 1.65f) {
-                a = 0; b = 1; mix = smooth(0.7f, 1.2f, t);
-            } else if (t >= 1.65f) {
-                a = 1; b = 2; mix = smooth(1.65f, 2.2f, t);
-            }
-        } else if (s->phase == APP_OBSERVATION_PHASE_RETURN) {
-            a = 2; b = 3;
-            mix = smooth(0, 0.4f, s->phase_elapsed_ms / 1000.0f);
-            tilt = sinf(time * 2.6f) * 0.035f;
-        }
-        sprite(pixels, telescope_santa_pixels, 96, 128, a, b, mix,
-               cx, cy, size, opacity, tilt);
+    const unsigned encounter = (unsigned)s->encounter;
+    if (encounter < APP_OBSERVATION_ENCOUNTER_COUNT) {
+        const float size = discoveries[encounter].max_draw_size * travel / 32.0f;
+        sprite(pixels, discoveries[encounter].pixels, discovery_animation_pose(s), cx, cy, size, opacity);
     }
 }
 

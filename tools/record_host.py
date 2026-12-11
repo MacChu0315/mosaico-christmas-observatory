@@ -202,16 +202,33 @@ def main():
                     await_log("round=1 encounter=santa phase=2")
                     hold(0.4)
                     capture("11_santa_wave")
-                    await_log("round=2 encounter=asteroid phase=0")
+                    for round_index, encounter, following in [
+                        (2, "cat_box", "astronaut_fishing"),
+                        (3, "astronaut_fishing", "asteroid"),
+                    ]:
+                        await_log(f"round={round_index} encounter={encounter} phase=0")
+                        mark(f"crank toward {encounter}")
+                        drag(400, 85, 3)
+                        await_log(f"round={round_index} encounter={encounter} phase=1")
+                        hold(1.7)
+                        capture(f"{encounter}_reveal")
+                        hold(3.6)
+                        capture(f"{encounter}_final_pose")
+                        if f"round={round_index} encounter={encounter} phase=2" in (output / "backend.txt").read_text():
+                            raise AssertionError(f"{encounter} return started while grip held")
+                        pointer(85, False)
+                        await_log(f"round={round_index} encounter={encounter} phase=2")
+                        await_log(f"round={round_index + 1} encounter={following} phase=0")
                     hold(0.7)
                     capture("12_final_reset")
                     log = (output / "backend.txt").read_text()
                     observed = re.findall(r"round=(\d+) encounter=(\w+) phase=(\d)", log)
-                    expected = [(str(r), kind, str(p)) for r, kind in [(0, "asteroid"), (1, "santa")] for p in range(4)]
-                    expected.append(("2", "asteroid", "0"))
+                    kinds = ["asteroid", "santa", "cat_box", "astronaut_fishing"]
+                    expected = [(str(r), kind, str(p)) for r, kind in enumerate(kinds) for p in range(4)]
+                    expected.append(("4", "asteroid", "0"))
                     if observed != expected:
                         raise AssertionError(f"unexpected phase order: {observed}")
-                    mark("PASS: native pointer flow completed both encounters")
+                    mark("PASS: native pointer flow completed all four encounters")
                 backend.terminate()
                 backend.wait(timeout=5)
                 if backend.returncode != 0:
