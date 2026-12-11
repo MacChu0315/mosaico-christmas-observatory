@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "app_config.h"
+#include "app_crank.h"
 #include "app_display.h"
 #include "app_telescope.h"
 #include "esp_iris.h"
@@ -56,8 +57,9 @@ void app_main(void)
     ESP_ERROR_CHECK(iris_screen_mirror_init());
     ESP_ERROR_CHECK(esp_gsp_esp_lcd_start(&config, &display, &application.ui));
     ESP_ERROR_CHECK(iris_screen_mirror_attach(application.ui));
-    ESP_ERROR_CHECK(app_telescope_create(application.ui, NULL, &application.controller));
+    ESP_ERROR_CHECK(app_telescope_create(application.ui, app_crank_platform(), &application.controller));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(app_crank_start());
     /* GSP retains the callback context. Device UI/controller live until reboot;
      * teardown requires quiescing GSP before app_telescope_destroy(), then closing UI. */
-    ESP_LOGI(TAG, "Observatory UI ready; device crank adapter is not configured");
+    ESP_LOGI(TAG, "Observatory UI ready");
 }

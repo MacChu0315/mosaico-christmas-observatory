@@ -2,7 +2,7 @@
 
 这是面向 ESP-Mosaico 的 **GSP 1.5.1 原生 Host 交互原型**。观测逻辑和绘制使用 C，
 由官方 `sim_bridge` 与模拟器执行，画面按 Mosaico 的 **480 × 480、RGB565** 目标运行。
-当前输入与回程电机均由 Host 模拟；设备编码器、电机还没有接入。
+设备通过左侧 H2 摇把的编码器控制缩放。Host 用鼠标模拟输入和回程。
 
 工作区基于 `esp-mosaico-vibe` 的 `feat/add_educate_kit` 分支，基线提交为
 [`701981c9e970aa304a671542339799837812e82a`](https://github.com/esp-mosaico/esp-mosaico-vibe/tree/701981c9e970aa304a671542339799837812e82a)。
@@ -52,6 +52,11 @@ python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_obse
 
 ## 怎么操作
 
+在设备上，把 Drive & Generate 模块接到左侧 H2。第一次有效转动决定放大的方向，
+中途停手保持当前倍率，反转可缩小。到达最大倍率后会停留在彩蛋画面，电机保持发电模式。
+
+Host 操作如下。
+
 | 操作 | 当前行为 |
 | --- | --- |
 | 在画面内按住鼠标，向上拖动 | 模拟手摇推进。累计向上拖动 315 px 到达本轮最大倍率，可分多次完成。 |
@@ -74,7 +79,8 @@ python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_obse
 | `components/app_telescope/host` | 原生 Host 入口，模拟鼠标输入、编码器和回程。 |
 | `components/app_telescope/ui/main.json` | GSP 场景；构建生成的 bindings 与 bundle 留在构建目录。 |
 | `components/app_display`、`components/app_config` | 保留设备显示适配与 Vibe Mode 共享配置入口。 |
-| `main` | 设备启动与依赖组装；当前传入 `NULL` 平台接口，没有设备摇把输入或电机输出。 |
+| `components/app_crank` | 设备端左侧 H2 编码器采样、计数和单调时钟。 |
+| `main` | 设备启动与依赖组装。 |
 | `assets/source` | 圣诞老人、小行星的原始透明素材图。 |
 | `tools/compile_art.py` | 切分、对齐、缩放素材，输出 `art/` 中的帧 PNG、RGBA C 数组及初始 canvas 图，不覆盖原图。 |
 
@@ -94,8 +100,8 @@ Git hooks、格式规则与项目检查见 [`tools/quality/README.md`](tools/qua
 
 ## 当前验收边界
 
-本版已通过 ESP32-S31 应用固件构建，可在原生 GSP Host 验收画面、输入和演出节奏。
-**尚未烧录或实机验证**。真实编码器、电机控制、松手识别和力反馈仍待接入。
+本版用 ESP32-S31 应用固件和原生 GSP Host 验收画面与输入。左侧 H2 已接入编码器读数。
+松手识别、主动回程和力反馈仍待接入。
 开场漫画和驯鹿彩蛋也尚未加入。
 
 原生验收截图、录屏和 Host 帧统计反映本次模拟器运行，不能代表 Mosaico 实机帧率、

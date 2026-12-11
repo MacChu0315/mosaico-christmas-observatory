@@ -4,14 +4,13 @@
 打开 UI bundle，准备显示和屏幕镜像，再创建 GSP 与 `app_telescope` 控制器。
 这里不实现观测状态、绘图、彩蛋或摇把控制，不导出公共头文件。
 
-应用依赖包括 `app_config`、`app_display`、`app_telescope`，以及 Iris、Recovery、
+应用依赖包括 `app_config`、`app_crank`、`app_display`、`app_telescope`，以及 Iris、Recovery、
 bundle 加载、屏幕镜像、NVS 和日志等平台组件。第三方依赖版本与覆盖路径集中在
 `idf_component.yml` 和工作区 CMake 配置中。
 
-**当前创建控制器时传入 `NULL` 平台接口。** 设备编码器采样、主动回程、制动及松手
-判断均未接入。Host 的鼠标与虚拟电机适配器位于 `components/app_telescope/host`，
-不会编入设备。此入口保留了设备集成结构，但本版尚未完成 ESP-IDF 固件构建、烧录或
-实机验证。
+控制器使用 [`app_crank`](../components/app_crank/README.md) 的平台回调。UI 启动后
+启动左侧 H2 采样任务，即使模块未连接也能显示星空。设备版尚未接入主动回程、制动及
+松手判断。Host 的鼠标与虚拟电机适配器位于 `components/app_telescope/host`。
 
 共享 Wi-Fi 配置通过 `app_config_load_wifi()` 和 Vibe Mode 的公共读取入口获取。
 启动仅记录配置是否可用，随后清除临时凭据，不建立 Wi-Fi 连接。

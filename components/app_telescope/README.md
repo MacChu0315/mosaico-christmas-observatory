@@ -45,8 +45,8 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 中途松开保持倍率；到顶演出后，松开鼠标显式允许模拟回程。回程中按住不动即可暂停。
 其计时和虚拟电机实现只编入 Host 后端。
 
-设备 CMake 显式编译控制器、渲染器与素材，不编译 `host/`。
-当前 `main` 传入 `NULL` 平台接口；真实编码器、电机和松手判定尚未接入。
+设备 CMake 显式编译控制器、渲染器与素材。设备入口使用
+[`app_crank`](../app_crank/README.md) 读取左侧 H2 编码器。主动回程与松手判定尚未接入。
 状态模型的阶段、计数和时间约定见 [`app_observation`](../app_observation/README.md)。
 原型的启动方法、操作和验收边界见[项目说明](../../README.md)。
 
