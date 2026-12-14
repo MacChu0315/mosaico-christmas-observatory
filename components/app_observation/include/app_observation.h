@@ -65,6 +65,9 @@ typedef struct {
     int64_t last_encoder_count;
     bool return_requested;    /**< Reveal finished or RETURN; NOT drive permission. */
     int64_t return_target_count; /**< Current count minus effective zoom counts. */
+    float target_zoom01;      /**< Visual depth of this discovery, independent of the motor target. */
+    int16_t target_dx_px;     /**< Horizontal offset at maximum zoom, in screen pixels. */
+    int16_t target_dy_px;     /**< Vertical offset at maximum zoom, positive downwards. */
 } app_observation_snapshot_t;
 
 /** Fill defaults; returns INVALID_ARGUMENT for NULL. */

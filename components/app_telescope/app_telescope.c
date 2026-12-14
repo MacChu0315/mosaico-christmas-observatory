@@ -68,9 +68,10 @@ static void paint(struct app_telescope *s)
     const bool peak = s->snapshot.phase == APP_OBSERVATION_PHASE_REVEAL;
     esp_gsp_err_t err;
     if (peak && s->peak_submitted) {
-        /* All v7 target rectangles fit this aligned area. Outside it the
-         * background is byte-identical across the entire reveal. */
-        const gsp_rect_t area = { .x1 = 176, .y1 = 188, .x2 = 344, .y2 = 352 };
+        /* Shift the validated v7 envelope with the sprite for the whole reveal. */
+        const int dx = s->snapshot.target_dx_px;
+        const int dy = s->snapshot.target_dy_px;
+        const gsp_rect_t area = { .x1 = 176 + dx, .y1 = 188 + dy, .x2 = 344 + dx, .y2 = 352 + dy };
         err = esp_gsp_canvas_try_push_dirty(s->ui, GSP_OBSERVATORY_BIND_SKY, f->pixels,
                                             TELESCOPE_WIDTH * 2, area, frame_released, f);
     } else {

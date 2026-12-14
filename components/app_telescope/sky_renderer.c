@@ -170,10 +170,12 @@ static void galaxy(uint16_t *pixels, float cx, float cy, float scale, float alph
 static void target(sky_renderer_t *r, uint16_t *pixels, const app_observation_snapshot_t *s)
 {
     const discovery_data_t *item = &discovery_data[s->encounter];
-    const float scale = exp2f((s->zoom01 - 1.0f) * 5.0f);
-    const float cx = 240 + (item->x + item->size * 0.5f - 240) * scale;
-    const float cy = 240 + (item->y + item->size * 0.5f - 240) * scale;
-    if (s->zoom01 < 0.16f) {
+    const float depth = s->target_zoom01;
+    const float scale = exp2f((depth - 1.0f) * 5.0f);
+    const float travel = depth * depth;
+    const float cx = 240 + (item->x + item->size * 0.5f - 240 + s->target_dx_px) * travel;
+    const float cy = 240 + (item->y + item->size * 0.5f - 240 + s->target_dy_px) * travel;
+    if (depth < 0.16f) {
         blend(pixels, (int)cx, (int)cy, 133, 137, 133, 0.45f);
         return;
     }
@@ -181,7 +183,7 @@ static void target(sky_renderer_t *r, uint16_t *pixels, const app_observation_sn
     if (!rgba) {
         return;
     }
-    const float opacity = (0.20f + 0.80f * smooth(0.18f, 0.72f, s->zoom01)) / 255.0f;
+    const float opacity = (0.20f + 0.80f * smooth(0.18f, 0.72f, depth)) / 255.0f;
     const unsigned size = (unsigned)lroundf(item->size * scale);
     const int left = (int)lroundf(cx - size * 0.5f);
     const int top = (int)lroundf(cy - size * 0.5f);

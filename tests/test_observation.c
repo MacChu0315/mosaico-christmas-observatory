@@ -289,6 +289,7 @@ static void test_custom_config_and_independent_models(void)
 static void test_discovery_decks(void)
 {
     bool second_santa = false, third_santa = false;
+    bool gift_visible = false, gift_hidden = false;
     for (unsigned seed = 1; seed <= 100; ++seed) {
         app_observation_config_t config;
         assert(app_observation_default_config(&config) == APP_OBSERVATION_OK);
@@ -324,12 +325,17 @@ static void test_discovery_decks(void)
             }
             update(model, 1800, 3000, true);
             assert(snapshot(model).gift_ms == 0);
+            const bool packing = id == APP_OBSERVATION_ENCOUNTER_SANTA && snapshot(model).target_zoom01 >= 0.68f;
             update(model, 2520, 1000, true);
             const bool santa = id == APP_OBSERVATION_ENCOUNTER_SANTA;
-            assert(snapshot(model).gift_ms == (santa ? 1000U : 0U));
+            gift_visible |= packing;
+            gift_hidden |= santa && !packing;
+            assert(snapshot(model).gift_ms == (packing ? 1000U : 0U));
             unsigned duration = 3500;
-            if (is_rare) {
-                duration = santa ? 5750 : (id == APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING ? 8000 : 7500);
+            if (santa) {
+                duration = packing ? 5750 : 6750;
+            } else if (is_rare) {
+                duration = id == APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING ? 8000 : 7500;
             }
             update(model, 2520, duration - 1, true);
             assert(!snapshot(model).return_requested && snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
@@ -344,6 +350,47 @@ static void test_discovery_decks(void)
         assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
     }
     assert(second_santa && third_santa);
+    assert(gift_visible && gift_hidden);
+}
+
+static void test_reversible_discovery_paths(void)
+{
+    app_observation_t *model = new_model();
+    const app_observation_snapshot_t first = snapshot(model);
+    bool early = false, lower_and_late = false;
+    for (unsigned round = 0; round < 100; ++round) {
+        const app_observation_snapshot_t start = snapshot(model);
+        assert(start.target_zoom01 == 0);
+        assert(start.target_dx_px >= -32 && start.target_dx_px <= 32 && start.target_dx_px % 4 == 0);
+        assert(start.target_dy_px >= -32 && start.target_dy_px <= 32 && start.target_dy_px % 4 == 0);
+        float depths[11];
+        for (int i = 0; i <= 10; ++i) {
+            update(model, 252 * i, 20, false);
+            const app_observation_snapshot_t s = snapshot(model);
+            depths[i] = s.target_zoom01;
+            assert(i == 0 || depths[i] > depths[i - 1]);
+            assert(depths[i] >= s.zoom01 - 0.081f && depths[i] <= s.zoom01 + 0.081f);
+        }
+        assert(depths[10] == 1);
+        early |= depths[5] > 0.54f;
+        lower_and_late |= start.target_dy_px > 12 && depths[5] < 0.46f;
+        update(model, 2600, 10000, true);
+        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_RETURN);
+        assert(snapshot(model).return_target_count == 80);
+        for (int i = 10; i >= 0; --i) {
+            update(model, 80 + 252 * i, 20, true);
+            const app_observation_snapshot_t s = snapshot(model);
+            assert(s.target_dx_px == start.target_dx_px && s.target_dy_px == start.target_dy_px);
+            assert(s.target_zoom01 == depths[i]);
+            assert(s.return_target_count == 80);
+        }
+        update(model, 0, 700, false);
+        assert(snapshot(model).round_index == round + 1);
+    }
+    assert(early && lower_and_late);
+    assert(app_observation_reset(model) == APP_OBSERVATION_OK);
+    assert(snapshot(model).target_dx_px == first.target_dx_px && snapshot(model).target_dy_px == first.target_dy_px);
+    assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
 }
 
 int main(void)
@@ -356,6 +403,7 @@ int main(void)
     test_parameter_failures_and_repeatable_lifecycle();
     test_custom_config_and_independent_models();
     test_discovery_decks();
-    puts("PASS: 8 observation tests including 30000 randomized rounds");
+    test_reversible_discovery_paths();
+    puts("PASS: 9 observation tests including 30000 randomized rounds and 100 reversible paths");
     return 0;
 }

@@ -58,7 +58,8 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 
 `art/v7` 保留 12 组动画的原始帧序、128 × 128 RGBA 画布、24 fps 时间基准和清单坐标。
 相同姿态共用记录。每组开头和每隔最多 16 个不同姿态存储完整帧，其余可按字节差值压缩。
-`discovery_decoder.c` 复用解码缓冲，按时间选择原帧。到顶时只刷新角色所在矩形，缩放时重绘星空。
+`discovery_decoder.c` 复用解码缓冲，按时间选择原帧。每轮用同一条路径控制目标的位置、
+大小和显形进度。到顶后局部刷新矩形随本轮目标一起偏移，缩放时重绘星空。
 
 设备启动任务在创建控制器前调用一次 `discovery_store_start()`。后台任务使用
 `mosaico_nand_storage` 挂载现有卷，按文件验证和安装，校验通过后才将临时文件重命名。

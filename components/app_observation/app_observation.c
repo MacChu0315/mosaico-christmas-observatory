@@ -22,26 +22,44 @@ struct app_observation {
     app_observation_config_t config;
     app_observation_snapshot_t state;
     uint32_t rng;
+    float depth_bias;
     uint32_t common_left;
     uint32_t rare_left;
     bool found_santa;
 };
 
-static unsigned draw(app_observation_t *handle, unsigned limit)
+static unsigned draw(uint32_t *rng, unsigned limit)
 {
-    uint32_t x = handle->rng;
+    uint32_t x = *rng;
     x ^= x << 13;
     x ^= x >> 17;
     x ^= x << 5;
-    handle->rng = x;
+    *rng = x;
     return (unsigned)(((uint64_t)x * limit) >> 32);
+}
+
+static void place_target(app_observation_t *handle)
+{
+    /* Independent of the encounter deck. Four-pixel steps keep LCD updates aligned. */
+    app_observation_snapshot_t *state = &handle->state;
+    uint32_t rng = handle->config.seed * UINT32_C(0x85ebca6b) + (state->round_index + 1U) * UINT32_C(0x9e3779b9);
+    if (!rng) {
+        rng = 1;
+    }
+    const int horizontal = (int)draw(&rng, 17) - 8;
+    const int vertical = (int)draw(&rng, 17) - 8;
+    const int timing = (int)draw(&rng, 17) - 8;
+    state->target_dx_px = 4 * horizontal;
+    state->target_dy_px = 4 * vertical;
+    /* Lower discoveries tend to come into focus later. */
+    handle->depth_bias = 0.005f * (timing - vertical);
 }
 
 static app_observation_encounter_t next_encounter(app_observation_t *handle)
 {
     const uint32_t previous = UINT32_C(1) << handle->state.encounter;
     const bool guaranteed = !handle->found_santa && handle->state.round_index >= 2;
-    const bool rare = guaranteed || (!(previous & RARE_MASK) && draw(handle, 100) < RARE_PERCENT);
+    const bool rare = guaranteed || (!(previous & RARE_MASK) && draw(&handle->rng, 100) < RARE_PERCENT);
     uint32_t *remaining = rare ? &handle->rare_left : &handle->common_left;
     if (!*remaining) {
         *remaining = rare ? RARE_MASK : COMMON_MASK;
@@ -51,7 +69,7 @@ static app_observation_encounter_t next_encounter(app_observation_t *handle)
         choices = ENCOUNTER_BIT(SANTA);
         handle->found_santa = true;
     }
-    unsigned skip = draw(handle, __builtin_popcount(choices));
+    unsigned skip = draw(&handle->rng, __builtin_popcount(choices));
     while (skip > 0) {
         choices &= choices - 1;
         --skip;
@@ -106,6 +124,9 @@ static void refresh_derived_state(app_observation_t *handle)
 {
     app_observation_snapshot_t *state = &handle->state;
     state->zoom01 = (float)state->zoom_counts / (float)handle->config.counts_per_observation;
+    /* The same count gives the same depth in both directions. Both endpoints stay exact. */
+    const float zoom = state->zoom01;
+    state->target_zoom01 = zoom + handle->depth_bias * 4.0f * zoom * (1.0f - zoom);
     state->return_requested = state->phase == APP_OBSERVATION_PHASE_RETURN ||
                               (state->phase == APP_OBSERVATION_PHASE_REVEAL &&
                                state->phase_elapsed_ms >= reveal_duration(handle));
@@ -186,6 +207,7 @@ app_observation_status_t app_observation_reset(app_observation_t *handle)
     memset(&handle->state, 0, sizeof(handle->state));
     handle->state.phase = APP_OBSERVATION_PHASE_OBSERVE;
     handle->state.encounter = APP_OBSERVATION_ENCOUNTER_ASTEROID;
+    place_target(handle);
     handle->rng = handle->config.seed ? handle->config.seed : 1;
     handle->common_left = COMMON_MASK & ~ENCOUNTER_BIT(ASTEROID);
     handle->rare_left = RARE_MASK;
@@ -230,7 +252,7 @@ app_observation_status_t app_observation_update(app_observation_t *handle,
     switch (state->phase) {
     case APP_OBSERVATION_PHASE_OBSERVE:
         /* The elapsed interval belongs to the previously visible position. */
-        if (state->encounter == APP_OBSERVATION_ENCOUNTER_SANTA && state->zoom01 >= 0.68f) {
+        if (state->encounter == APP_OBSERVATION_ENCOUNTER_SANTA && state->target_zoom01 >= 0.68f) {
             const uint32_t left = APP_OBSERVATION_GIFT_MS - state->gift_ms;
             state->gift_ms += elapsed_ms < left ? elapsed_ms : left;
         }
@@ -254,6 +276,7 @@ app_observation_status_t app_observation_update(app_observation_t *handle,
         if (state->phase_elapsed_ms >= handle->config.settle_ms) {
             state->round_index++;
             state->encounter = next_encounter(handle);
+            place_target(handle);
             state->gift_ms = 0;
             enter_phase(handle, APP_OBSERVATION_PHASE_OBSERVE);
         }

@@ -44,7 +44,7 @@ first update after create/reset also binds without moving zoom.
 
 The default maximum is 2520 counts (three turns at 840 counts per turn).
 Asteroids spin continuously and stay at maximum for at least 3500 ms.
-Santa receives 1750 ms of visible gift animation above 68% zoom, with any
+Santa receives 1750 ms of visible gift animation from 68% target depth, with any
 remainder played at the peak before the 5000 ms greeting. The astronaut
 plays for 8000 ms. Cat, snail and mouse play for 7500 ms. Settling takes 700 ms.
 
@@ -53,6 +53,11 @@ on the second or third round. A rare draw has a 24% chance on eligible rounds,
 and always leaves one common round before the next opportunity. Each category
 draws without replacement and excludes the previous ID on refill.
 Reset repeats the configuration seed. The board supplies a random seed at startup.
+
+Each round derives its own peak offset (up to 32 px per axis) and apparent
+target depth from the seed and round index, independently of the discovery
+draws. The difference from encoder zoom peaks at mid-travel (up to 0.08)
+and vanishes at both ends. Outward and return motion use the same mapping.
 
 `elapsed_ms` is the elapsed interval since the preceding update, provided by the
 adapter, not an absolute timestamp. A snapshot's phase and total elapsed times
