@@ -9,10 +9,11 @@ extern const uint8_t album_z[];
 extern const unsigned album_z_size;
 
 /* Layout matches tools/compile_album.py. The base contains all silhouettes. */
+enum { CELL_W = 112, CELL_H = 144 };
+
 struct album_art {
     uint16_t base[TELESCOPE_HEIGHT][TELESCOPE_WIDTH];
-    uint16_t entries[APP_OBSERVATION_ENCOUNTER_COUNT][112][108];
-    uint16_t progress[APP_OBSERVATION_ENCOUNTER_COUNT + 1][40][120];
+    uint16_t entries[APP_OBSERVATION_ENCOUNTER_COUNT][CELL_H][CELL_W];
 };
 
 static const app_observation_encounter_t order[] = {
@@ -41,19 +42,14 @@ album_art_t *album_create(void)
 void album_draw(const album_art_t *art, uint16_t seen, uint16_t *screen)
 {
     memcpy(screen, art->base, sizeof(art->base));
-    unsigned count = 0;
     for (unsigned i = 0; i < APP_OBSERVATION_ENCOUNTER_COUNT; ++i) {
         if (!(seen & (1U << order[i]))) {
             continue;
         }
-        ++count;
-        const unsigned x = 21 + (i % 4) * 110;
-        const unsigned y = 83 + (i / 4) * 114;
-        for (unsigned row = 0; row < 112; ++row) {
+        const unsigned x = 16 + (i % 4) * CELL_W;
+        const unsigned y = 24 + (i / 4) * CELL_H;
+        for (unsigned row = 0; row < CELL_H; ++row) {
             memcpy(screen + (y + row) * TELESCOPE_WIDTH + x, art->entries[i][row], sizeof(art->entries[i][row]));
         }
-    }
-    for (unsigned row = 0; row < 40; ++row) {
-        memcpy(screen + (20 + row) * TELESCOPE_WIDTH + 326, art->progress[count][row], sizeof(art->progress[count][row]));
     }
 }
