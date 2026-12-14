@@ -11,6 +11,7 @@ typedef struct {
     void (*command_return)(void *, bool, int64_t);
     uint64_t (*clock_ms)(void *);
     void *ctx;
+    uint32_t seed; /**< Reproducible Host sequence. Device uses hardware randomness. */
 } app_telescope_platform_t;
 typedef struct {
     app_observation_snapshot_t observation;

@@ -1,6 +1,6 @@
 # 平安夜观测站 · Christmas Observatory
 
-这是面向 ESP-Mosaico 的 **GSP 1.5.1 原生 Host 交互原型**。观测逻辑和绘制使用 C，
+这是面向 ESP-Mosaico 的 **GSP 1.5.1 观测应用**。观测逻辑和绘制使用 C，
 由官方 `sim_bridge` 与模拟器执行，画面按 Mosaico 的 **480 × 480、RGB565** 目标运行。
 设备通过左侧 H2 摇把的编码器控制缩放。Host 用鼠标模拟输入和回程。
 
@@ -18,7 +18,7 @@
 python mosaico.py project sim --project projects/christmas_observatory
 ```
 
-Host 构建需要 Python 3.10+、CMake 3.20+、C11 编译器及完整的 GSP 1.5.1 组件。
+Host 构建需要 Python 3.10+、CMake 3.20+、C11 编译器、zlib 开发库及完整的 GSP 1.5.1 组件。
 已有 IDF 解析出的组件时，runner 会从应用的 `managed_components` 查找。
 尚未安装 ESP-IDF 时，可将 `ESP_GSP_COMPONENT_DIR` 设置为完整的
 [官方 GSP 1.5.1 源码树](https://github.com/espressif/esp-gsp/tree/472207a3d4892706a16f6bafee6c6e0384645d85)
@@ -58,9 +58,16 @@ python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_obse
 有效编码器读数后，摇柄开始控制倍率。
 
 在设备上，把 Drive & Generate 模块接到左侧 H2。第一次有效转动决定放大的方向，
-中途停手保持当前倍率，反转可缩小。到达最大倍率后，小行星停留 3.5 秒，圣诞老人、纸箱猫
-和钓星星的宇航员各停留 5 秒。演出结束且摇把静止后，电机会自动反向回程，画面随实际反向
-转动缩小。
+中途停手保持当前倍率，反转可缩小。演出结束且摇把静止后，电机会自动反向回程，
+画面随实际反向转动缩小。
+
+首次发现固定为初版小行星。第二轮按 24% 的概率遇到圣诞老人，如果没有遇到，第三轮
+必定出现。此后每个可抽取的轮次有 24% 的概率出现稀有彩蛋。每次稀有之后至少间隔
+一轮普通小行星。七种石头和五种稀有彩蛋分别随机轮换，每组用完再重新抽取。
+
+石头连续旋转，到顶停留至少 3.5 秒。圣诞老人先收礼物，随后察觉、对视和比耶，
+回程才挥手。快速到顶时先补足整理礼物的动作，再展示至少 5 秒。
+纸箱猫、蜗牛小行星和月亮饼干里的小老鼠各展示 7.5 秒，钓星星的宇航员展示 8 秒。
 
 Host 操作如下。
 
@@ -73,7 +80,7 @@ Host 操作如下。
 | 回程时按住鼠标并保持不动 | 模拟回程暂停，视野也停住；再次松开继续。 |
 | 完成回程 | 视野回到起点，短暂停顿后开始下一轮。 |
 
-当前固定循环顺序为 **小行星 → 圣诞老人 → 纸箱猫 → 钓星星的宇航员**。
+Host 复现相同顺序可设置环境变量 `OBSERVATORY_SEED` 为非零 32 位整数。
 星空放大和缩回都跟随模拟编码器的实际位移；回程计时本身不会推进视野。
 鼠标松开只代表 Host 提供了明确的回程许可，不能据此推定真机能够可靠检测松手。
 
@@ -89,11 +96,13 @@ Host 操作如下。
 | `components/app_display`、`components/app_config` | 保留设备显示适配与 Vibe Mode 共享配置入口。 |
 | `components/app_crank` | 设备端左侧 H2 编码器采样、计数和单调时钟。 |
 | `main` | 设备启动与依赖组装。 |
-| `assets/source/discoveries_b_v2` | 真正出场的四组 B 版原始图集。 |
-| `tools/discovery_assets.py` | 按图集顺序导出透明帧，并在构建时嵌入应用。 |
+| `components/app_telescope/art/v7` | 12 组 24 fps 动画的无损数据、帧数及显示位置。 |
+| `tools/discovery_assets.py` | 从原包导出播放数据，并在构建时嵌入安装副本。 |
 
-普通预览使用已导出的 RGBA 资源。更换图集后，可从应用目录执行
-`python3 tools/discovery_assets.py convert` 重新导出，这一步使用 Pillow。
+首次启动时应用将动画按内容摘要写入 `/nand/observatory`，后续启动校验已有文件。
+原包重新导出使用 `python3 tools/discovery_assets.py convert /path/to/Mosaico-Observatory-v7-Source-and-Video.zip`，
+仅此导出步骤依赖 Pillow。设备构建需启用 NAND LittleFS 并关闭 `CONFIG_SPIRAM_XIP_FROM_PSRAM`，
+旧构建目录沿用历史 sdkconfig 时请使用新的构建目录。
 
 依赖方向为 `main -> app_telescope -> app_observation / ESP-GSP`，以及
 `main -> app_display / app_config`。公共头文件放在各组件的 `include/` 中，
@@ -109,7 +118,7 @@ Git hooks、格式规则与项目检查见 [`tools/quality/README.md`](tools/qua
 
 本版用 ESP32-S31 应用固件和原生 GSP Host 验收画面与输入。设备端使用左侧 H2
 编码器和演出计时控制主动回程。力反馈仍待接入。
-B 版开场用于进场展示，四项精选彩蛋在同一观测视野内演出。
+B 版开场用于进场展示，12 组动画在同一观测视野内演出。
 
 原生验收截图、录屏和 Host 帧统计反映本次模拟器运行，不能代表 Mosaico 实机帧率、
 内存余量、供电表现或回程手感。后续真机接入需要单独验证这些项目。

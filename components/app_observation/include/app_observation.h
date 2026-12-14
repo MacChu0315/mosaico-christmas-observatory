@@ -30,6 +30,14 @@ typedef enum {
     APP_OBSERVATION_ENCOUNTER_SANTA,
     APP_OBSERVATION_ENCOUNTER_CAT_BOX,
     APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING,
+    APP_OBSERVATION_ENCOUNTER_ASTEROID_CRATERED,
+    APP_OBSERVATION_ENCOUNTER_ASTEROID_SHARD,
+    APP_OBSERVATION_ENCOUNTER_ASTEROID_SLAB,
+    APP_OBSERVATION_ENCOUNTER_ASTEROID_CRACKED,
+    APP_OBSERVATION_ENCOUNTER_ASTEROID_BINARY,
+    APP_OBSERVATION_ENCOUNTER_ASTEROID_CLUSTER,
+    APP_OBSERVATION_ENCOUNTER_SNAIL_ASTEROID,
+    APP_OBSERVATION_ENCOUNTER_MOON_COOKIE,
     APP_OBSERVATION_ENCOUNTER_COUNT,
 } app_observation_encounter_t;
 
@@ -38,7 +46,10 @@ typedef struct {
     uint32_t asteroid_reveal_ms;     /**< Positive duration in ms, default 3500. */
     uint32_t santa_reveal_ms;        /**< Positive duration in ms, default 5000. */
     uint32_t settle_ms;              /**< Positive duration in ms, default 700. */
+    uint32_t seed;                   /**< Repeating a seed reproduces the discovery order. */
 } app_observation_config_t;
+
+enum { APP_OBSERVATION_GIFT_MS = 1750 };
 
 /** Value copy; all encoder counts use the platform's signed cumulative units. */
 typedef struct {
@@ -47,6 +58,7 @@ typedef struct {
     uint32_t round_index;       /**< Zero-based; wraps modulo 2^32. */
     float zoom01;              /**< Normalized zoom, inclusive range 0..1. */
     uint32_t zoom_counts;      /**< Effective counts, 0..counts_per_observation. */
+    uint32_t gift_ms;          /**< Visible gift animation time accumulated during OBSERVE. */
     uint64_t phase_elapsed_ms; /**< Time since entry; saturates at UINT64_MAX. */
     uint64_t total_elapsed_ms; /**< Time since reset; saturates at UINT64_MAX. */
     bool encoder_bound;

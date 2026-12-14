@@ -18,7 +18,7 @@ owner loop, including snapshot reads, and stop all users before destruction.
 `app_observation_create()` requires an output slot initialized to NULL. A second
 create into a live slot fails without overwriting or leaking the existing model.
 A NULL configuration selects the defaults. Non-NULL configurations must have
-all four fields greater than zero. Errors are `APP_OBSERVATION_INVALID_ARGUMENT`,
+all four timing and count fields greater than zero. Errors are `APP_OBSERVATION_INVALID_ARGUMENT`,
 `APP_OBSERVATION_NO_MEMORY` and `APP_OBSERVATION_COUNT_RANGE`; successful calls
 return `APP_OBSERVATION_OK`. Failed operations preserve the model and output
 arguments. Reset restores asteroid round zero, zero zoom and zero timers, and
@@ -42,11 +42,17 @@ first update after create/reset also binds without moving zoom.
 | `RETURN` | Only actual negative deltas reduce zoom. Positive deltas and elapsed time cannot move zoom. | Reaching zero starts `SETTLE`. |
 | `SETTLE` | Keep zero zoom and keep sampling the encoder baseline. | Settling duration has elapsed. Begin the next round in `OBSERVE`. |
 
-The default maximum is 2520 counts (three turns at 840 counts per turn). Asteroid
-reveal lasts at least 3500 ms by default. Santa, the box cat and the fishing
-astronaut each get at least 5000 ms by default. Settling lasts at least 700 ms.
-`round_index` is zero-based and wraps as an unsigned 32-bit value. The sequence
-repeats in order: asteroid, Santa, box cat, fishing astronaut.
+The default maximum is 2520 counts (three turns at 840 counts per turn).
+Asteroids spin continuously and stay at maximum for at least 3500 ms.
+Santa receives 1750 ms of visible gift animation above 68% zoom, with any
+remainder played at the peak before the 5000 ms greeting. The astronaut
+plays for 8000 ms. Cat, snail and mouse play for 7500 ms. Settling takes 700 ms.
+
+Round zero always shows the original asteroid. The first rare discovery is Santa
+on the second or third round. A rare draw has a 24% chance on eligible rounds,
+and always leaves one common round before the next opportunity. Each category
+draws without replacement and excludes the previous ID on refill.
+Reset repeats the configuration seed. The board supplies a random seed at startup.
 
 `elapsed_ms` is the elapsed interval since the preceding update, provided by the
 adapter, not an absolute timestamp. A snapshot's phase and total elapsed times

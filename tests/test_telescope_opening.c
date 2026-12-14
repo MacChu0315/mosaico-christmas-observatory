@@ -1,11 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "app_telescope.h"
 #include "opening.h"
+#include "discovery_data.h"
 
 #include <assert.h>
 #include <stdio.h>
 
 enum { RED = 0xf800, GREEN = 0x07e0, BLUE = 0x001f, STAR = 0x03ff };
+
+const discovery_data_t discovery_data[APP_OBSERVATION_ENCOUNTER_COUNT] = {
+    [APP_OBSERVATION_ENCOUNTER_ASTEROID] = { .name = "asteroid" },
+};
+
+esp_gsp_err_t esp_gsp_canvas_try_push_dirty(esp_gsp_handle_t gsp, uint16_t bind, const void *pixels,
+                                            size_t stride, gsp_rect_t area, esp_gsp_canvas_release_cb_t release,
+                                            void *ctx)
+{
+    (void)area;
+    assert(0 && "opening must repaint the whole display");
+    return esp_gsp_canvas_try_push(gsp, bind, pixels, stride, release, ctx);
+}
 
 const uint16_t telescope_opening_cards[3][TELESCOPE_WIDTH * TELESCOPE_HEIGHT] = {
     { RED }, { GREEN }, { BLUE },

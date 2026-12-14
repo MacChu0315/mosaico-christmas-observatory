@@ -10,7 +10,32 @@ enum {
     WEIGHT_FULL = 256,
 };
 
+#ifdef ESP_PLATFORM
+#include <zlib.h>
+#include <stdlib.h>
+
+extern const uint8_t opening_z[];
+extern const unsigned opening_z_size;
+static uint16_t (*telescope_opening_cards)[FRAME_PIXELS];
+
+bool opening_prepare(void)
+{
+    if (telescope_opening_cards) {
+        return true;
+    }
+    const size_t bytes = CARD_COUNT * sizeof(*telescope_opening_cards);
+    uint16_t *cards = malloc(bytes);
+    uLongf size = bytes;
+    if (!cards || uncompress((Bytef *)cards, &size, opening_z, opening_z_size) != Z_OK || size != bytes) {
+        free(cards);
+        return false;
+    }
+    telescope_opening_cards = (uint16_t (*)[FRAME_PIXELS])cards;
+    return true;
+}
+#else
 extern const uint16_t telescope_opening_cards[CARD_COUNT][FRAME_PIXELS];
+#endif
 
 static void fade_rgb565(const uint16_t *from, const uint16_t *to, uint16_t *pixels,
                         unsigned weight)

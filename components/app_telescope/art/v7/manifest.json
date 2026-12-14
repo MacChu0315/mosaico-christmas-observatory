@@ -1,0 +1,184 @@
+{
+  "assets": [
+    {
+      "id": "asteroid",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 128,
+        "top_left_px": [
+          197,
+          206
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "asteroid_cratered",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 120,
+        "top_left_px": [
+          201,
+          210
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "asteroid_shard",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 120,
+        "top_left_px": [
+          201,
+          210
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "asteroid_slab",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 120,
+        "top_left_px": [
+          201,
+          210
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "asteroid_cracked",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 120,
+        "top_left_px": [
+          201,
+          210
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "asteroid_binary",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 120,
+        "top_left_px": [
+          201,
+          210
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "asteroid_cluster",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 120,
+        "top_left_px": [
+          201,
+          210
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "santa",
+      "frame_count": 208,
+      "display": {
+        "full_canvas_px": 116,
+        "top_left_px": [
+          203,
+          212
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "cat_box",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 140,
+        "top_left_px": [
+          191,
+          200
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "astronaut_fishing",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 160,
+        "top_left_px": [
+          181,
+          190
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "snail_asteroid",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 128,
+        "top_left_px": [
+          197,
+          206
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    },
+    {
+      "id": "moon_cookie",
+      "frame_count": 192,
+      "display": {
+        "full_canvas_px": 142,
+        "top_left_px": [
+          190,
+          199
+        ],
+        "screen_px": [
+          480,
+          480
+        ]
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 #include "app_crank.h"
 #include "app_display.h"
 #include "app_telescope.h"
+#include "discovery_store.h"
 #include "esp_iris.h"
 #include "esp_log.h"
 #include "iris_ota_support.h"
@@ -57,6 +58,7 @@ void app_main(void)
     ESP_ERROR_CHECK(iris_screen_mirror_init());
     ESP_ERROR_CHECK(esp_gsp_esp_lcd_start(&config, &display, &application.ui));
     ESP_ERROR_CHECK(iris_screen_mirror_attach(application.ui));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(discovery_store_start());
     ESP_ERROR_CHECK(app_telescope_create(application.ui, app_crank_platform(), &application.controller));
     ESP_ERROR_CHECK_WITHOUT_ABORT(app_crank_start());
     /* GSP retains the callback context. Device UI/controller live until reboot;

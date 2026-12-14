@@ -154,36 +154,16 @@ static void test_zero_and_settle_before_next_round(void)
     assert(snapshot(model).zoom_counts == 0);
     update(model, 4520, 50, true);
     assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
-    update(model, 4520, 4999, true);
+    assert(snapshot(model).gift_ms == 0);
+    update(model, 4520, 6749, true);
     assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
     update(model, 4520, 1, true);
     assert(snapshot(model).phase == APP_OBSERVATION_PHASE_RETURN);
     update(model, 2000, 16, true);
     update(model, 2000, 700, false);
-    state = snapshot(model);
-    assert(state.round_index == 2);
-    assert(state.encounter == APP_OBSERVATION_ENCOUNTER_CAT_BOX);
-
-    const app_observation_encounter_t following[] = {
-        APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING, APP_OBSERVATION_ENCOUNTER_ASTEROID,
-    };
-    for (unsigned i = 0; i < sizeof(following) / sizeof(following[0]); ++i) {
-        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_OBSERVE);
-        update(model, 4520, 50, true);
-        update(model, 4520, 4999, true);
-        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
-        assert(!snapshot(model).return_requested);
-        update(model, 4520, 1, false);
-        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
-        assert(snapshot(model).return_requested);
-        update(model, 4520, 0, true);
-        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_RETURN);
-        update(model, 2000, 16, true);
-        update(model, 2000, 700, false);
-        assert(snapshot(model).round_index == i + 3);
-        assert(snapshot(model).encounter == following[i]);
-        assert(snapshot(model).zoom_counts == 0);
-    }
+    assert(snapshot(model).round_index == 2);
+    assert(snapshot(model).phase == APP_OBSERVATION_PHASE_OBSERVE);
+    assert(snapshot(model).encounter != APP_OBSERVATION_ENCOUNTER_SANTA);
     assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
 }
 
@@ -306,6 +286,66 @@ static void test_custom_config_and_independent_models(void)
     assert(app_observation_destroy(&other) == APP_OBSERVATION_OK);
 }
 
+static void test_discovery_decks(void)
+{
+    bool second_santa = false, third_santa = false;
+    for (unsigned seed = 1; seed <= 100; ++seed) {
+        app_observation_config_t config;
+        assert(app_observation_default_config(&config) == APP_OBSERVATION_OK);
+        config.seed = seed * 123457U;
+        app_observation_t *model = NULL;
+        assert(app_observation_create(&config, &model) == APP_OBSERVATION_OK);
+        update(model, 0, 0, false);
+        unsigned common = 0, rare = 0;
+        bool last_rare = false, santa_seen = false;
+        app_observation_encounter_t previous = APP_OBSERVATION_ENCOUNTER_COUNT;
+        for (unsigned round = 0; round < 300; ++round) {
+            const app_observation_encounter_t id = snapshot(model).encounter;
+            assert(id != previous && id < APP_OBSERVATION_ENCOUNTER_COUNT);
+            previous = id;
+            const bool is_rare = id == APP_OBSERVATION_ENCOUNTER_SANTA || id == APP_OBSERVATION_ENCOUNTER_CAT_BOX ||
+                                 id == APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING ||
+                                 id == APP_OBSERVATION_ENCOUNTER_SNAIL_ASTEROID || id == APP_OBSERVATION_ENCOUNTER_MOON_COOKIE;
+            assert(round != 0 || id == APP_OBSERVATION_ENCOUNTER_ASTEROID);
+            assert(!last_rare || !is_rare);
+            last_rare = is_rare;
+            if (is_rare && !santa_seen) {
+                assert(id == APP_OBSERVATION_ENCOUNTER_SANTA && round <= 2);
+                second_santa |= round == 1;
+                third_santa |= round == 2;
+                santa_seen = true;
+            }
+            assert(round < 2 || santa_seen);
+            unsigned *bag = is_rare ? &rare : &common;
+            assert(!(*bag & (1U << id)));
+            *bag |= 1U << id;
+            if (__builtin_popcount(*bag) == (is_rare ? 5 : 7)) {
+                *bag = 0;
+            }
+            update(model, 1800, 3000, true);
+            assert(snapshot(model).gift_ms == 0);
+            update(model, 2520, 1000, true);
+            const bool santa = id == APP_OBSERVATION_ENCOUNTER_SANTA;
+            assert(snapshot(model).gift_ms == (santa ? 1000U : 0U));
+            unsigned duration = 3500;
+            if (is_rare) {
+                duration = santa ? 5750 : (id == APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING ? 8000 : 7500);
+            }
+            update(model, 2520, duration - 1, true);
+            assert(!snapshot(model).return_requested && snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+            update(model, 2520, 1, false);
+            assert(snapshot(model).return_requested && snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+            update(model, 2520, 0, true);
+            assert(snapshot(model).phase == APP_OBSERVATION_PHASE_RETURN);
+            update(model, 0, 16, true);
+            update(model, 0, 700, false);
+            assert(snapshot(model).round_index == round + 1);
+        }
+        assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
+    }
+    assert(second_santa && third_santa);
+}
+
 int main(void)
 {
     test_stop_hold_and_resume();
@@ -315,6 +355,7 @@ int main(void)
     test_signed_boundaries_and_rebinding();
     test_parameter_failures_and_repeatable_lifecycle();
     test_custom_config_and_independent_models();
-    puts("PASS: 7 observation behavior tests");
+    test_discovery_decks();
+    puts("PASS: 8 observation tests including 30000 randomized rounds");
     return 0;
 }

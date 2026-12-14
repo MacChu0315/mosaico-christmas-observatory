@@ -82,8 +82,9 @@ def main():
                     "--endpoint",
                     endpoint,
                     "--duration-ms",
-                    "90000",
+                    "120000",
                 ],
+                env={**os.environ, "OBSERVATORY_SEED": "259"},
                 stdout=app_log,
                 stderr=subprocess.STDOUT,
             )
@@ -190,11 +191,11 @@ def main():
                     drag(400, 85, 3)
                     await_log("round=1 encounter=santa phase=1")
                     capture("08_santa_busy")
-                    hold(0.8)
+                    hold(1.6)
                     capture("09_santa_notices")
-                    hold(1.3)
+                    hold(1.6)
                     capture("10_santa_peace")
-                    hold(3.2)
+                    hold(4.0)
                     if "round=1 encounter=santa phase=2" in (output / "backend.txt").read_text():
                         raise AssertionError("Santa return started while grip held")
                     mark("release grip; Santa waves while zoom reverses")
@@ -203,8 +204,8 @@ def main():
                     hold(0.4)
                     capture("11_santa_wave")
                     for round_index, encounter, following in [
-                        (2, "cat_box", "astronaut_fishing"),
-                        (3, "astronaut_fishing", "asteroid"),
+                        (2, "asteroid_slab", "moon_cookie"),
+                        (3, "moon_cookie", "asteroid_cluster"),
                     ]:
                         await_log(f"round={round_index} encounter={encounter} phase=0")
                         mark(f"crank toward {encounter}")
@@ -212,7 +213,7 @@ def main():
                         await_log(f"round={round_index} encounter={encounter} phase=1")
                         hold(1.7)
                         capture(f"{encounter}_reveal")
-                        hold(3.6)
+                        hold(6.2 if encounter == "moon_cookie" else 2.1)
                         capture(f"{encounter}_final_pose")
                         if f"round={round_index} encounter={encounter} phase=2" in (output / "backend.txt").read_text():
                             raise AssertionError(f"{encounter} return started while grip held")
@@ -223,9 +224,9 @@ def main():
                     capture("12_final_reset")
                     log = (output / "backend.txt").read_text()
                     observed = re.findall(r"round=(\d+) encounter=(\w+) phase=(\d)", log)
-                    kinds = ["asteroid", "santa", "cat_box", "astronaut_fishing"]
+                    kinds = ["asteroid", "santa", "asteroid_slab", "moon_cookie"]
                     expected = [(str(r), kind, str(p)) for r, kind in enumerate(kinds) for p in range(4)]
-                    expected.append(("4", "asteroid", "0"))
+                    expected.append(("4", "asteroid_cluster", "0"))
                     if observed != expected:
                         raise AssertionError(f"unexpected phase order: {observed}")
                     mark("PASS: native pointer flow completed all four encounters")
@@ -260,7 +261,7 @@ def main():
                     "concat",
                     "-i",
                     str(playlist),
-                    "-fps_mode",
+                    "-vsync",
                     "vfr",
                     "-c:v",
                     "libx264",

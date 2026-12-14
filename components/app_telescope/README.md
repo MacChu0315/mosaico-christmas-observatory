@@ -54,8 +54,15 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 状态模型的阶段、计数和时间约定见 [`app_observation`](../app_observation/README.md)。
 原型的启动方法、操作和验收边界见[项目说明](../../README.md)。
 
-四组彩蛋使用 `assets/source/discoveries_b_v2` 的图集。`tools/discovery_assets.py`
-按图集顺序逐帧导出 128 × 128 RGBA，保留透明边与中心锚点，输出到 `art/discoveries`。
-`discovery_animation.c` 根据观测阶段选择姿态。动画计时只影响姿态，回程缩放仍由编码器决定。
-更换图集后运行 `python3 tools/discovery_assets.py convert`，再用原生预览检查效果。
-先前的美术原图与导出程序 `tools/compile_art.py` 用于复现旧版素材。
+## v7 动画
+
+`art/v7` 保留 12 组动画的原始帧序、128 × 128 RGBA 画布、24 fps 时间基准和清单坐标。
+相同姿态共用记录。每组开头和每隔最多 16 个不同姿态存储完整帧，其余可按字节差值压缩。
+`discovery_decoder.c` 复用解码缓冲，按时间选择原帧。到顶时只刷新角色所在矩形，缩放时重绘星空。
+
+设备启动任务在创建控制器前调用一次 `discovery_store_start()`。后台任务使用
+`mosaico_nand_storage` 挂载现有卷，按文件验证和安装，校验通过后才将临时文件重命名。
+工作任务独占文件操作，预取一组压缩数据进入 PSRAM。UI 只在解码时短暂借用缓存，
+未就绪时直接读取固件中的同版本素材。资源任务和开场卡片存活至设备重启。
+使用 `python3 mosaico.py iris rpc 0x4f42 2 --project projects/christmas_observatory --json`
+检查已验证组数、当前缓存编号和缓存解码次数。

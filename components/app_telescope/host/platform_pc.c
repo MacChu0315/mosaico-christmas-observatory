@@ -4,6 +4,7 @@
 #include "gsp_sim_bridge.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 /* Host-only virtual encoder/actuator; never compiled into the device. */
 static struct {
@@ -61,8 +62,10 @@ static void pointer(esp_gsp_handle_t ui, int32_t x, int32_t y, bool pressed, voi
 }
 esp_gsp_err_t gsp_bridge_app_init(esp_gsp_handle_t ui)
 {
+    const char *seed = getenv("OBSERVATORY_SEED");
     app_telescope_platform_t platform = {
         .sample_encoder = sample, .command_return = command_return, .clock_ms = clock_ms, .ctx = NULL,
+        .seed = seed ? (uint32_t)strtoul(seed, NULL, 10) : (uint32_t)clock_ms(NULL),
     };
     esp_gsp_err_t err = app_telescope_create(ui, &platform, &backend.controller);
     if (err != ESP_GSP_OK) {

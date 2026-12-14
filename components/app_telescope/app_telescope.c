@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "app_telescope.h"
 #include "opening.h"
+#include "discovery_data.h"
+#ifdef ESP_PLATFORM
+#include "esp_random.h"
+#endif
 #include "sky_renderer.h"
 #define GSP_BUNDLE_ENABLE_RAW_IDS
 #include "bundle_gsp.h"
@@ -34,6 +38,7 @@ struct app_telescope {
     esp_gsp_err_t last_error;
     unsigned frames_sent, frames_skipped;
     int last_phase;
+    bool peak_submitted;
     bool closing;
 };
 static void frame_released(void *ctx)
@@ -60,8 +65,18 @@ static void paint(struct app_telescope *s)
     } else {
         opening_render(s->opening_elapsed_ms, s->renderer, &s->snapshot, f->pixels);
     }
-    esp_gsp_err_t err = esp_gsp_canvas_try_push(s->ui, GSP_OBSERVATORY_BIND_SKY, f->pixels,
-                                                TELESCOPE_WIDTH * 2, frame_released, f);
+    const bool peak = s->snapshot.phase == APP_OBSERVATION_PHASE_REVEAL;
+    esp_gsp_err_t err;
+    if (peak && s->peak_submitted) {
+        /* All v7 target rectangles fit this aligned area. Outside it the
+         * background is byte-identical across the entire reveal. */
+        const gsp_rect_t area = { .x1 = 176, .y1 = 188, .x2 = 344, .y2 = 352 };
+        err = esp_gsp_canvas_try_push_dirty(s->ui, GSP_OBSERVATORY_BIND_SKY, f->pixels,
+                                            TELESCOPE_WIDTH * 2, area, frame_released, f);
+    } else {
+        err = esp_gsp_canvas_try_push(s->ui, GSP_OBSERVATORY_BIND_SKY, f->pixels,
+                                      TELESCOPE_WIDTH * 2, frame_released, f);
+    }
     if (err != ESP_GSP_OK) {
         atomic_store(&f->busy, false);
         if (err == ESP_GSP_ERR_TIMEOUT) {
@@ -70,6 +85,7 @@ static void paint(struct app_telescope *s)
             s->last_error = err;
         }
     } else {
+        s->peak_submitted = peak;
         ++s->frames_sent;
     }
 }
@@ -132,22 +148,20 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
         }
         return;
     }
+    const bool was_revealing = s->snapshot.phase == APP_OBSERVATION_PHASE_REVEAL;
     (void)app_observation_get_snapshot(s->model, &s->snapshot);
+    if (!was_revealing || s->snapshot.phase != APP_OBSERVATION_PHASE_REVEAL) {
+        s->peak_submitted = false;
+    }
     if (s->platform.command_return) {
         bool active = sampled && allowed && s->snapshot.phase == APP_OBSERVATION_PHASE_RETURN;
         s->platform.command_return(s->platform.ctx, active, s->snapshot.return_target_count);
     }
     if (s->last_phase != (int)s->snapshot.phase) {
-        static const char *const encounter_names[APP_OBSERVATION_ENCOUNTER_COUNT] = {
-            [APP_OBSERVATION_ENCOUNTER_ASTEROID] = "asteroid",
-            [APP_OBSERVATION_ENCOUNTER_SANTA] = "santa",
-            [APP_OBSERVATION_ENCOUNTER_CAT_BOX] = "cat_box",
-            [APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING] = "astronaut_fishing",
-        };
         s->last_phase = (int)s->snapshot.phase;
         fprintf(stderr, "observatory: round=%" PRIu32 " encounter=%s phase=%d zoom=%.3f count=%" PRId64 "\n",
                 s->snapshot.round_index,
-                encounter_names[s->snapshot.encounter],
+                discovery_data[s->snapshot.encounter].name,
                 s->last_phase, s->snapshot.zoom01, s->snapshot.last_encoder_count);
     }
     paint(s);
@@ -176,7 +190,18 @@ esp_gsp_err_t app_telescope_create(esp_gsp_handle_t ui, const app_telescope_plat
     if (platform) {
         s->platform = *platform;
     }
-    if (app_observation_create(NULL, &s->model) != APP_OBSERVATION_OK) {
+    app_observation_config_t config;
+    (void)app_observation_default_config(&config);
+#ifdef ESP_PLATFORM
+    config.seed = esp_random();
+    if (!opening_prepare()) {
+        free(s);
+        return ESP_GSP_ERR_NO_MEM;
+    }
+#else
+    config.seed = s->platform.seed;
+#endif
+    if (app_observation_create(&config, &s->model) != APP_OBSERVATION_OK) {
         free(s);
         return ESP_GSP_ERR_NO_MEM;
     }

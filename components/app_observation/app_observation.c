@@ -8,21 +8,58 @@
 #define DEFAULT_COUNTS_PER_OBSERVATION UINT32_C(2520)
 #define DEFAULT_ASTEROID_REVEAL_MS UINT32_C(3500)
 #define DEFAULT_SANTA_REVEAL_MS UINT32_C(5000)
-#define CAT_BOX_REVEAL_MS UINT32_C(5000)
-#define ASTRONAUT_FISHING_REVEAL_MS UINT32_C(5000)
+#define SHORT_REVEAL_MS UINT32_C(7500)
+#define ASTRONAUT_FISHING_REVEAL_MS UINT32_C(8000)
 #define DEFAULT_SETTLE_MS UINT32_C(700)
 
-static const app_observation_encounter_t encounter_order[] = {
-    APP_OBSERVATION_ENCOUNTER_ASTEROID,
-    APP_OBSERVATION_ENCOUNTER_SANTA,
-    APP_OBSERVATION_ENCOUNTER_CAT_BOX,
-    APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING,
-};
+#define RARE_PERCENT 24U
+#define ENCOUNTER_BIT(id) (UINT32_C(1) << APP_OBSERVATION_ENCOUNTER_ ## id)
+#define RARE_MASK (ENCOUNTER_BIT(SANTA) | ENCOUNTER_BIT(CAT_BOX) | ENCOUNTER_BIT(ASTRONAUT_FISHING) | \
+                   ENCOUNTER_BIT(SNAIL_ASTEROID) | ENCOUNTER_BIT(MOON_COOKIE))
+#define COMMON_MASK (((UINT32_C(1) << APP_OBSERVATION_ENCOUNTER_COUNT) - 1) & ~RARE_MASK)
 
 struct app_observation {
     app_observation_config_t config;
     app_observation_snapshot_t state;
+    uint32_t rng;
+    uint32_t common_left;
+    uint32_t rare_left;
+    bool found_santa;
 };
+
+static unsigned draw(app_observation_t *handle, unsigned limit)
+{
+    uint32_t x = handle->rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    handle->rng = x;
+    return (unsigned)(((uint64_t)x * limit) >> 32);
+}
+
+static app_observation_encounter_t next_encounter(app_observation_t *handle)
+{
+    const uint32_t previous = UINT32_C(1) << handle->state.encounter;
+    const bool guaranteed = !handle->found_santa && handle->state.round_index >= 2;
+    const bool rare = guaranteed || (!(previous & RARE_MASK) && draw(handle, 100) < RARE_PERCENT);
+    uint32_t *remaining = rare ? &handle->rare_left : &handle->common_left;
+    if (!*remaining) {
+        *remaining = rare ? RARE_MASK : COMMON_MASK;
+    }
+    uint32_t choices = *remaining & ~previous;
+    if (rare && !handle->found_santa) {
+        choices = ENCOUNTER_BIT(SANTA);
+        handle->found_santa = true;
+    }
+    unsigned skip = draw(handle, __builtin_popcount(choices));
+    while (skip > 0) {
+        choices &= choices - 1;
+        --skip;
+    }
+    const unsigned selected = __builtin_ctz(choices);
+    *remaining &= ~(UINT32_C(1) << selected);
+    return (app_observation_encounter_t)selected;
+}
 
 static bool config_is_valid(const app_observation_config_t *config)
 {
@@ -43,19 +80,19 @@ static uint64_t advance_time(uint64_t current, uint32_t elapsed_ms)
     return UINT64_MAX - current < elapsed_ms ? UINT64_MAX : current + elapsed_ms;
 }
 
-static uint32_t reveal_duration(const app_observation_t *handle)
+static uint64_t reveal_duration(const app_observation_t *handle)
 {
     switch (handle->state.encounter) {
-    case APP_OBSERVATION_ENCOUNTER_ASTEROID:
-        return handle->config.asteroid_reveal_ms;
     case APP_OBSERVATION_ENCOUNTER_SANTA:
-        return handle->config.santa_reveal_ms;
+        return (uint64_t)handle->config.santa_reveal_ms + APP_OBSERVATION_GIFT_MS - handle->state.gift_ms;
     case APP_OBSERVATION_ENCOUNTER_CAT_BOX:
-        return CAT_BOX_REVEAL_MS;
+    case APP_OBSERVATION_ENCOUNTER_SNAIL_ASTEROID:
+    case APP_OBSERVATION_ENCOUNTER_MOON_COOKIE:
+        return SHORT_REVEAL_MS;
     case APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING:
         return ASTRONAUT_FISHING_REVEAL_MS;
     default:
-        return UINT32_MAX;
+        return handle->config.asteroid_reveal_ms;
     }
 }
 
@@ -148,7 +185,11 @@ app_observation_status_t app_observation_reset(app_observation_t *handle)
     }
     memset(&handle->state, 0, sizeof(handle->state));
     handle->state.phase = APP_OBSERVATION_PHASE_OBSERVE;
-    handle->state.encounter = encounter_order[0];
+    handle->state.encounter = APP_OBSERVATION_ENCOUNTER_ASTEROID;
+    handle->rng = handle->config.seed ? handle->config.seed : 1;
+    handle->common_left = COMMON_MASK & ~ENCOUNTER_BIT(ASTEROID);
+    handle->rare_left = RARE_MASK;
+    handle->found_santa = false;
     return APP_OBSERVATION_OK;
 }
 
@@ -188,6 +229,11 @@ app_observation_status_t app_observation_update(app_observation_t *handle,
     /* A transition starts at this sample. Its new phase receives no retroactive time. */
     switch (state->phase) {
     case APP_OBSERVATION_PHASE_OBSERVE:
+        /* The elapsed interval belongs to the previously visible position. */
+        if (state->encounter == APP_OBSERVATION_ENCOUNTER_SANTA && state->zoom01 >= 0.68f) {
+            const uint32_t left = APP_OBSERVATION_GIFT_MS - state->gift_ms;
+            state->gift_ms += elapsed_ms < left ? elapsed_ms : left;
+        }
         move_zoom(handle, previous, encoder_count, true);
         if (state->zoom_counts == handle->config.counts_per_observation) {
             enter_phase(handle, APP_OBSERVATION_PHASE_REVEAL);
@@ -207,8 +253,8 @@ app_observation_status_t app_observation_update(app_observation_t *handle,
     case APP_OBSERVATION_PHASE_SETTLE:
         if (state->phase_elapsed_ms >= handle->config.settle_ms) {
             state->round_index++;
-            const size_t encounters = sizeof(encounter_order) / sizeof(encounter_order[0]);
-            state->encounter = encounter_order[state->round_index % encounters];
+            state->encounter = next_encounter(handle);
+            state->gift_ms = 0;
             enter_phase(handle, APP_OBSERVATION_PHASE_OBSERVE);
         }
         break;

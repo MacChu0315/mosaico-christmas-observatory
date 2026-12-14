@@ -21,9 +21,9 @@ endif()
 
 add_subdirectory("${ESP_GSP_COMPONENT_DIR}/tools/sim_bridge" sim_bridge)
 gsp_add_backend(observatory_backend
-    SOURCES ../app_telescope.c ../opening.c ../sky_renderer.c ../discovery_animation.c
+    SOURCES ../app_telescope.c ../opening.c ../sky_renderer.c ../discovery_animation.c ../discovery_decoder.c
         ../../app_observation/app_observation.c platform_pc.c
-    INCLUDE_DIRECTORIES ../include ../../app_observation/include
+    INCLUDE_DIRECTORIES .. ../include ../../app_observation/include
     SCENES ../ui/main.json)
 
 include("../opening_assets.cmake")
@@ -31,4 +31,5 @@ include("../discovery_assets.cmake")
 target_sources(observatory_backend PRIVATE "${opening_data_source}" "${discovery_data_source}")
 target_compile_features(observatory_backend PRIVATE c_std_11)
 target_compile_options(observatory_backend PRIVATE -Wall -Wextra)
-target_link_libraries(observatory_backend PRIVATE m)
+find_package(ZLIB REQUIRED)
+target_link_libraries(observatory_backend PRIVATE m ZLIB::ZLIB)

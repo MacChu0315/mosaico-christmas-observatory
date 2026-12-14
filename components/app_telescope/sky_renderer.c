@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "sky_renderer.h"
 #include "discovery_animation.h"
+#include "discovery_decoder.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,21 +11,6 @@
 #define APERTURE_RADIUS 226.0f
 #define PI_F 3.14159265359f
 
-extern const uint8_t telescope_discovery_asteroid[6 * DISCOVERY_FRAME_BYTES];
-extern const uint8_t telescope_discovery_santa[8 * DISCOVERY_FRAME_BYTES];
-extern const uint8_t telescope_discovery_cat_box[8 * DISCOVERY_FRAME_BYTES];
-extern const uint8_t telescope_discovery_astronaut_fishing[6 * DISCOVERY_FRAME_BYTES];
-
-static const struct {
-    const uint8_t *pixels;
-    float max_draw_size;
-} discoveries[APP_OBSERVATION_ENCOUNTER_COUNT] = {
-    [APP_OBSERVATION_ENCOUNTER_ASTEROID] = { telescope_discovery_asteroid, 94.0f },
-    [APP_OBSERVATION_ENCOUNTER_SANTA] = { telescope_discovery_santa, 84.0f },
-    [APP_OBSERVATION_ENCOUNTER_CAT_BOX] = { telescope_discovery_cat_box, 112.0f },
-    [APP_OBSERVATION_ENCOUNTER_ASTRONAUT_FISHING] = { telescope_discovery_astronaut_fishing, 112.0f },
-};
-
 typedef struct {
     float x, y, layer, brightness, phase;
 } star_t;
@@ -32,6 +18,9 @@ typedef struct {
 struct sky_renderer {
     uint8_t shade[PIXELS];
     star_t stars[STAR_COUNT];
+    discovery_decoder_t *decoder;
+    bool at_peak;
+    uint16_t peak_sky[PIXELS];
 };
 
 static uint32_t noise(uint32_t n)
@@ -85,6 +74,11 @@ sky_renderer_t *sky_renderer_create(void)
     if (!r) {
         return NULL;
     }
+    r->decoder = discovery_decoder_create();
+    if (!r->decoder) {
+        free(r);
+        return NULL;
+    }
     for (int y = 0; y < TELESCOPE_HEIGHT; ++y) {
         for (int x = 0; x < TELESCOPE_WIDTH; ++x) {
             float dx = x - 240.0f, dy = y - 240.0f;
@@ -115,7 +109,10 @@ sky_renderer_t *sky_renderer_create(void)
 
 void sky_renderer_destroy(sky_renderer_t *r)
 {
-    free(r);
+    if (r) {
+        discovery_decoder_destroy(r->decoder);
+        free(r);
+    }
 }
 
 static void star_dot(uint16_t *pixels, float x, float y, float light, bool anchor)
@@ -169,61 +166,35 @@ static void galaxy(uint16_t *pixels, float cx, float cy, float scale, float alph
     }
 }
 
-/* Sampling two immutable RGBA sprite frames also blends their premultiplied
- * colors, so transparent borders cannot leave a dark fringe during transition. */
-static void sprite(uint16_t *pixels, const uint8_t *atlas, discovery_pose_t pose,
-                   float cx, float cy, float draw_size, float opacity)
+/* Keep the original 128x128 canvas and sample a single frame at a time. */
+static void target(sky_renderer_t *r, uint16_t *pixels, const app_observation_snapshot_t *s)
 {
-    if (draw_size < 1.5f || opacity <= 0) {
-        return;
-    }
-    const float scale = draw_size / DISCOVERY_FRAME_SIZE;
-    const int extent = (int)ceilf(draw_size / 2);
-    const int x = (int)lroundf(cx);
-    const int y = (int)lroundf(cy);
-    const uint8_t *from = atlas + pose.from * DISCOVERY_FRAME_BYTES;
-    const uint8_t *to = atlas + pose.to * DISCOVERY_FRAME_BYTES;
-    for (int dy = -extent; dy <= extent; ++dy) {
-        const int sy = (int)floorf(dy / scale + DISCOVERY_FRAME_SIZE / 2.0f);
-        if ((unsigned)sy >= DISCOVERY_FRAME_SIZE) {
-            continue;
-        }
-        for (int dx = -extent; dx <= extent; ++dx) {
-            const int sx = (int)floorf(dx / scale + DISCOVERY_FRAME_SIZE / 2.0f);
-            if ((unsigned)sx >= DISCOVERY_FRAME_SIZE) {
-                continue;
-            }
-            const size_t p = ((size_t)sy * DISCOVERY_FRAME_SIZE + (unsigned)sx) * 4;
-            const uint8_t *a = from + p;
-            const uint8_t *b = to + p;
-            float aa = a[3] * (1 - pose.mix), ab = b[3] * pose.mix;
-            float alpha = aa + ab;
-            if (alpha < 1) {
-                continue;
-            }
-            blend(pixels, x + dx, y + dy,
-                  (unsigned)((a[0] * aa + b[0] * ab) / alpha),
-                  (unsigned)((a[1] * aa + b[1] * ab) / alpha),
-                  (unsigned)((a[2] * aa + b[2] * ab) / alpha),
-                  alpha / 255.0f * opacity);
-        }
-    }
-}
-
-static void target(uint16_t *pixels, const app_observation_snapshot_t *s)
-{
-    float travel = exp2f(s->zoom01 * 5.0f);
-    float cx = 240 + 0.65f * travel;
-    float cy = 240 + 0.95f * travel;
-    float opacity = 0.20f + 0.80f * smooth(0.18f, 0.72f, s->zoom01);
+    const discovery_data_t *item = &discovery_data[s->encounter];
+    const float scale = exp2f((s->zoom01 - 1.0f) * 5.0f);
+    const float cx = 240 + (item->x + item->size * 0.5f - 240) * scale;
+    const float cy = 240 + (item->y + item->size * 0.5f - 240) * scale;
     if (s->zoom01 < 0.16f) {
         blend(pixels, (int)cx, (int)cy, 133, 137, 133, 0.45f);
         return;
     }
-    const unsigned encounter = (unsigned)s->encounter;
-    if (encounter < APP_OBSERVATION_ENCOUNTER_COUNT) {
-        const float size = discoveries[encounter].max_draw_size * travel / 32.0f;
-        sprite(pixels, discoveries[encounter].pixels, discovery_animation_pose(s), cx, cy, size, opacity);
+    const uint8_t *rgba = discovery_decode(r->decoder, s->encounter, discovery_frame(s));
+    if (!rgba) {
+        return;
+    }
+    const float opacity = (0.20f + 0.80f * smooth(0.18f, 0.72f, s->zoom01)) / 255.0f;
+    const unsigned size = (unsigned)lroundf(item->size * scale);
+    const int left = (int)lroundf(cx - size * 0.5f);
+    const int top = (int)lroundf(cy - size * 0.5f);
+    for (unsigned y = 0; y < size; ++y) {
+        const unsigned sy = (2 * y + 1) * DISCOVERY_FRAME_SIZE / (2 * size);
+        const uint8_t *row = rgba + sy * DISCOVERY_FRAME_SIZE * 4;
+        for (unsigned x = 0; x < size; ++x) {
+            const unsigned sx = (2 * x + 1) * DISCOVERY_FRAME_SIZE / (2 * size);
+            const uint8_t *src = row + sx * 4;
+            if (src[3]) {
+                blend(pixels, left + (int)x, top + (int)y, src[0], src[1], src[2], src[3] * opacity);
+            }
+        }
     }
 }
 
@@ -233,6 +204,15 @@ void sky_renderer_frame(sky_renderer_t *r, const app_observation_snapshot_t *s,
     if (!r || !s || !pixels) {
         return;
     }
+    if ((unsigned)s->encounter >= APP_OBSERVATION_ENCOUNTER_COUNT) {
+        return;
+    }
+    if (r->at_peak && s->phase == APP_OBSERVATION_PHASE_REVEAL) {
+        memcpy(pixels, r->peak_sky, sizeof(r->peak_sky));
+        target(r, pixels, s);
+        return;
+    }
+    r->at_peak = s->phase == APP_OBSERVATION_PHASE_REVEAL;
     float depth = s->zoom01;
     for (unsigned i = 0; i < PIXELS; ++i) {
         unsigned v = r->shade[i];
@@ -266,5 +246,8 @@ void sky_renderer_frame(sky_renderer_t *r, const app_observation_snapshot_t *s,
            galaxy_scale, g_alpha, -0.36f);
     galaxy(pixels, 240 + 99 * galaxy_scale, 240 + 71 * galaxy_scale,
            galaxy_scale * 1.15f, g_alpha * 0.75f, -0.55f);
-    target(pixels, s);
+    if (r->at_peak) {
+        memcpy(r->peak_sky, pixels, sizeof(r->peak_sky));
+    }
+    target(r, pixels, s);
 }
