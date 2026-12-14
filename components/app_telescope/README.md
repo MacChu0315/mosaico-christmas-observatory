@@ -58,7 +58,7 @@ Host 使用内存记录。两端共用 `art/album.bin`。更新原画时在应�
 可用 `--fonts` 指定其他字体目录。
 
 设备 CMake 显式编译控制器、渲染器与素材。设备入口使用
-[`app_crank`](../app_crank/README.md) 读取左侧 H2 编码器，并在演出结束和摇把静止后回程。
+[`app_crank`](../app_crank/README.md) 读取左侧或右侧摇把的编码器，并在演出结束和摇把静止后回程。
 状态模型的阶段、计数和时间约定见 [`app_observation`](../app_observation/README.md)。
 原型的启动方法、操作和验收边界见[项目说明](../../README.md)。
 

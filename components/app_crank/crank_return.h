@@ -31,7 +31,7 @@ typedef struct {
     crank_return_stop_t stop;
 } crank_return_t;
 
-/* Counts use the normalized observation direction. PWM uses the H2 module's
+/* Counts use the normalized observation direction. PWM uses the Drive & Generate module's
  * measured, inverted relationship between motor output and raw encoder sign. */
 int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
                           int64_t target, int forward_sign, float shaft_speed_cps);

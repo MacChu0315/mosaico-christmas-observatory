@@ -6,7 +6,7 @@
 
 这是面向 ESP-Mosaico 的 **GSP 1.5.1 观测应用**。观测逻辑和绘制使用 C，
 由官方 `sim_bridge` 与模拟器执行，画面按 Mosaico 的 **480 × 480、RGB565** 目标运行。
-设备通过左侧 H2 摇把的编码器控制缩放。Host 用鼠标模拟输入和回程。
+设备通过左侧或右侧摇把的编码器控制缩放。Host 用鼠标模拟输入和回程。
 
 工作区基于 `esp-mosaico-vibe` 的 `feat/add_educate_kit` 分支，基线提交为
 [`701981c9e970aa304a671542339799837812e82a`](https://github.com/esp-mosaico/esp-mosaico-vibe/tree/701981c9e970aa304a671542339799837812e82a)。
@@ -67,7 +67,7 @@ python3 "$build_runner" --idf-path "$IDF_PATH" --project projects/christmas_obse
 依次叠化，最后衔接程序绘制的初始星空。开场中的摇动不计入观测。播放结束并取得
 有效编码器读数后，摇柄开始控制倍率。
 
-在设备上，把 Drive & Generate 模块接到左侧 H2。开场结束后的第一次有效转动决定放大的方向，
+在设备上，断电后把一套 Drive & Generate 模块接到左侧或右侧，通电后自动识别。开场结束后的第一次有效转动决定放大的方向，
 本次运行的后续各轮沿用该方向。重新进入应用时重新确定方向。
 中途停手保持当前倍率。到顶后随时可以反摇退出，放手停稳后电机会接着退完。
 若一直看彩蛋，演出结束且摇把静止后会自动回程。画面跟随实际反向位移缩小。
@@ -112,7 +112,7 @@ Host 复现相同顺序可设置环境变量 `OBSERVATORY_SEED` 为非零 32 位
 | `components/app_telescope/host` | 原生 Host 入口，模拟鼠标输入、编码器和回程。 |
 | `components/app_telescope/ui/main.json` | GSP 场景；构建生成的 bindings 与 bundle 留在构建目录。 |
 | `components/app_display`、`components/app_config` | 保留设备显示适配与 Vibe Mode 共享配置入口。 |
-| `components/app_crank` | 设备端左侧 H2 编码器采样、计数和单调时钟。 |
+| `components/app_crank` | 设备端左右接口识别、编码器采样、计数和单调时钟。 |
 | `main` | 设备启动与依赖组装。 |
 | `components/app_telescope/art/v7` | 12 组 24 fps 动画的无损数据、帧数及显示位置。 |
 | `tools/discovery_assets.py` | 从原包导出播放数据，并在构建时嵌入安装副本。 |
@@ -134,7 +134,7 @@ Git hooks、格式规则与项目检查见 [`tools/quality/README.md`](tools/qua
 
 ## 当前验收边界
 
-本版用 ESP32-S31 应用固件和原生 GSP Host 验收画面与输入。设备端使用左侧 H2
+本版用 ESP32-S31 应用固件和原生 GSP Host 验收画面与输入。设备端使用摇把
 编码器和演出计时控制主动回程。力反馈仍待接入。
 B 版开场用于进场展示，12 组动画在同一观测视野内演出。
 

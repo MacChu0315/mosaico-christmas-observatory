@@ -13,7 +13,7 @@ list(APPEND EXTRA_COMPONENT_DIRS
     "${MOSAICO_UTILS_ROOT}/mosaico-tools/components/esp_mosaico_gsp_bundle"
     "${MOSAICO_UTILS_ROOT}/mosaico-tools/components/esp_mosaico_gsp_iris")
 include("${MOSAICO_UTILS_ROOT}/mosaico-tools/cmake/mosaico_idf_project.cmake")
-project(christmas_observatory VERSION 1.0.0)
+project(christmas_observatory VERSION 1.0.1)
 # System Update uses the retained Vibe Mode bootloader. Keep the explicit
 # bootloader target available for IDF's native build and size checks.
 if(TARGET bootloader)

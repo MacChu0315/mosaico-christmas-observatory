@@ -4,6 +4,8 @@
 #include <inttypes.h>
 #include <stdio.h>
 
+#include "bsp/subboard.h"
+#include "crank_discovery.h"
 #include "crank_encoder.h"
 #include "crank_return.h"
 #include "driver/gpio.h"
@@ -26,16 +28,11 @@ enum {
     CRANK_SERVICE_ID = 0x4f42,
     READ_STATUS_METHOD_ID = 1,
     REOPEN_DELAY_MS = 500,
-    DISCOVERY_TIMEOUT_MS = 800,
     TASK_STACK_BYTES = 4096,
     TASK_PRIORITY = 4,
 };
 
 static const char *TAG = "app_crank";
-/* DRIVE_CMD for the confirmed left H2 module. Pulling it low disables the H-bridge. */
-static const gpio_num_t H2_DRIVE_CMD = GPIO_NUM_48;
-static const gpio_num_t H2_PWM1 = GPIO_NUM_13;
-static const gpio_num_t H2_PWM2 = GPIO_NUM_12;
 static TaskHandle_t crank_task;
 static esp_timer_handle_t drive_watchdog;
 static portMUX_TYPE sample_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -65,18 +62,26 @@ static struct {
     int64_t requested_at_us;
     int64_t drive_deadline_us;
     crank_diagnostics_t diagnostics;
+    gpio_num_t command_gpio;
+    mosaico_module_mgr_slot_t slot;
     bool polling_started;
     bool input_enabled;
     int direction;
     bool quiet;
     bool faulted;
-} published;
+} published = {
+    .command_gpio = GPIO_NUM_NC,
+    .slot = MOSAICO_MODULE_MGR_SLOT_AUTO,
+};
 
 typedef struct {
     crank_return_t motion;
     int64_t suspended_us;
     int16_t applied_duty;
     bool driving;
+    gpio_num_t command_gpio;
+    gpio_num_t pwm1_gpio;
+    gpio_num_t pwm2_gpio;
     bool readback_available;
     bool readback_logged;
 } return_drive_t;
@@ -98,17 +103,20 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
     const bool requested = published.requested_at_us > 0;
     const bool enabled = published.input_enabled;
     const int direction = published.direction;
+    const mosaico_module_mgr_slot_t slot = published.slot;
     portEXIT_CRITICAL(&sample_lock);
     const int64_t sample_age_us = sampled_at_us > 0 ? esp_timer_get_time() - sampled_at_us : -1;
+    const char *slot_name = slot == MOSAICO_MODULE_MGR_SLOT_AUTO ? "none" : mosaico_module_mgr_slot_to_name(slot);
     const int written = snprintf((char *)response, capacity,
-                                 "{\"enabled\":%s,\"direction\":%d,\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
+                                 "{\"slot\":\"%s\","
+                                 "\"enabled\":%s,\"direction\":%d,\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
                                  "\"requested\":%s,\"driving\":%s,\"target\":%" PRId64 ",\"attempts\":%" PRIu32 ","
                                  "\"start_count\":%" PRId64 ",\"stop_count\":%" PRId64 ",\"returned\":%s,\"fault\":\"%s\","
                                  "\"readback_valid\":%s,\"readback_count\":%" PRId64 ",\"duty_permille\":%d,"
                                  "\"peak_duty_permille\":%d,\"vbuf_mv\":%d,"
                                  "\"paused\":%s,\"probes\":%u,\"manual_only\":%s,"
                                  "\"drive_cmd\":%d,\"pwm1_high\":%d,\"pwm2_high\":%d,\"pwm_samples\":%d}",
-                                 enabled ? "true" : "false", direction, count, sample_age_us, quiet ? "true" : "false",
+                                 slot_name, enabled ? "true" : "false", direction, count, sample_age_us, quiet ? "true" : "false",
                                  requested ? "true" : "false",
                                  driving ? "true" : "false", target, diag.attempts, diag.start_count, diag.stop_count,
                                  diag.returned ? "true" : "false", diag.fault ? diag.fault : "",
@@ -147,7 +155,7 @@ static bool sample_encoder(void *ctx, int64_t *count, bool *allowed)
     portEXIT_CRITICAL(&sample_lock);
     const bool fresh = sampled_at_us > 0 && esp_timer_get_time() - sampled_at_us < SAMPLE_TIMEOUT_US;
     *allowed = fresh && ready;
-    /* Before startup the logical coordinate is zero. Afterwards require live H2 samples. */
+    /* Before startup the logical coordinate is zero. Afterwards require live crank samples. */
     return !polling_started || fresh;
 }
 
@@ -184,7 +192,9 @@ const app_telescope_platform_t *app_crank_platform(void)
 
 static void latch_fault_locked(const char *reason)
 {
-    (void)gpio_set_level(H2_DRIVE_CMD, 0);
+    if (published.command_gpio != GPIO_NUM_NC) {
+        (void)gpio_set_level(published.command_gpio, 0);
+    }
     published.drive_deadline_us = 0;
     published.diagnostics.paused = false;
     if (!published.faulted) {
@@ -206,7 +216,7 @@ static void check_drive_deadline(void *arg)
     }
     portEXIT_CRITICAL(&sample_lock);
     if (expired) {
-        ESP_LOGE(TAG, "H2 return stopped: output lease expired");
+        ESP_LOGE(TAG, "Crank return stopped: output lease expired");
     }
 }
 
@@ -215,33 +225,43 @@ static void stop_with_fault(const char *reason)
     portENTER_CRITICAL(&sample_lock);
     latch_fault_locked(reason);
     portEXIT_CRITICAL(&sample_lock);
-    ESP_LOGW(TAG, "H2 return stopped: %s", reason);
+    ESP_LOGW(TAG, "Crank return stopped: %s", reason);
 }
 
-static bool enable_drive_readback(void)
+static void bind_drive_pins(return_drive_t *state, mosaico_module_mgr_slot_t slot)
 {
-    return gpio_input_enable(H2_DRIVE_CMD) == ESP_OK &&
-           gpio_input_enable(H2_PWM1) == ESP_OK && gpio_input_enable(H2_PWM2) == ESP_OK;
+    /* Use the same canonical pin mapping as the BSP motor driver. */
+    const bsp_subboard_slot_t side = (bsp_subboard_slot_t)slot;
+    state->command_gpio = bsp_subboard_map_gpio(side, GPIO_NUM_48);
+    state->pwm1_gpio = bsp_subboard_map_gpio(side, GPIO_NUM_13);
+    state->pwm2_gpio = bsp_subboard_map_gpio(side, GPIO_NUM_12);
+    state->readback_available = gpio_input_enable(state->command_gpio) == ESP_OK &&
+                                gpio_input_enable(state->pwm1_gpio) == ESP_OK &&
+                                gpio_input_enable(state->pwm2_gpio) == ESP_OK;
+    portENTER_CRITICAL(&sample_lock);
+    published.command_gpio = state->command_gpio;
+    published.slot = slot;
+    portEXIT_CRITICAL(&sample_lock);
 }
 
-static void log_drive_readback(bool available, int16_t duty, int64_t count, int vbuf_mv)
+static void log_drive_readback(const return_drive_t *state, int16_t duty, int64_t count, int vbuf_mv)
 {
     int pwm1_high = -1;
     int pwm2_high = -1;
     int command = -1;
-    if (available) {
+    if (state->readback_available) {
         enum { SPACING_US = 7 };
         pwm1_high = 0;
         pwm2_high = 0;
-        command = gpio_get_level(H2_DRIVE_CMD);
+        command = gpio_get_level(state->command_gpio);
         for (unsigned i = 0; i < DRIVE_READBACK_SAMPLES; ++i) {
-            pwm1_high += gpio_get_level(H2_PWM1) != 0;
-            pwm2_high += gpio_get_level(H2_PWM2) != 0;
+            pwm1_high += gpio_get_level(state->pwm1_gpio) != 0;
+            pwm2_high += gpio_get_level(state->pwm2_gpio) != 0;
             esp_rom_delay_us(SPACING_US);
         }
     }
     portENTER_CRITICAL(&sample_lock);
-    published.diagnostics.readback_valid = available;
+    published.diagnostics.readback_valid = state->readback_available;
     published.diagnostics.readback_count = count;
     published.diagnostics.duty = duty;
     published.diagnostics.vbuf_mv = vbuf_mv;
@@ -249,7 +269,7 @@ static void log_drive_readback(bool available, int16_t duty, int64_t count, int 
     published.diagnostics.pwm1_high = pwm1_high;
     published.diagnostics.pwm2_high = pwm2_high;
     portEXIT_CRITICAL(&sample_lock);
-    ESP_LOGI(TAG, "H2 return output: duty=%d count=%" PRId64 " VBUF=%d mV CMD=%d PWM-high=%d/%d of %d",
+    ESP_LOGI(TAG, "Crank return output: duty=%d count=%" PRId64 " VBUF=%d mV CMD=%d PWM-high=%d/%d of %d",
              duty, count, vbuf_mv, command, pwm1_high, pwm2_high, DRIVE_READBACK_SAMPLES);
 }
 
@@ -349,14 +369,14 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
             published.diagnostics.manual_only = exhausted;
             published.diagnostics.stop_count = encoder->count;
             portEXIT_CRITICAL(&sample_lock);
-            ESP_LOGI(TAG, "H2 return %s at count=%" PRId64, exhausted ? "needs manual return" : "paused", encoder->count);
+            ESP_LOGI(TAG, "Crank return %s at count=%" PRId64, exhausted ? "needs manual return" : "paused", encoder->count);
         }
         if (at_target) {
             portENTER_CRITICAL(&sample_lock);
             published.diagnostics.returned = true;
             published.diagnostics.stop_count = encoder->count;
             portEXIT_CRITICAL(&sample_lock);
-            ESP_LOGI(TAG, "H2 returned to target: count=%" PRId64, encoder->count);
+            ESP_LOGI(TAG, "Crank returned to target: count=%" PRId64, encoder->count);
         }
         return ESP_OK;
     }
@@ -381,10 +401,10 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
             };
         }
         portEXIT_CRITICAL(&sample_lock);
-        ESP_LOGI(TAG, "H2 return %s: count=%" PRId64 ", target=%" PRId64,
+        ESP_LOGI(TAG, "Crank return %s: count=%" PRId64 ", target=%" PRId64,
                  motion->stage == CRANK_RETURN_PROBE ? "probe" : "started", encoder->count, target);
     } else if (previous_stage == CRANK_RETURN_PROBE && motion->stage == CRANK_RETURN_RUN) {
-        ESP_LOGI(TAG, "H2 return resumed: count=%" PRId64, encoder->count);
+        ESP_LOGI(TAG, "Crank return resumed: count=%" PRId64, encoder->count);
     }
 
     const int64_t arm_time_us = esp_timer_get_time();
@@ -402,7 +422,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
     }
     portEXIT_CRITICAL(&sample_lock);
     if (expired) {
-        ESP_LOGE(TAG, "H2 return stopped: output lease expired");
+        ESP_LOGE(TAG, "Crank return stopped: output lease expired");
     }
     if (!can_drive) {
         return stop_drive(drive, state);
@@ -425,7 +445,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         portEXIT_CRITICAL(&sample_lock);
     }
     if (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US) {
-        log_drive_readback(state->readback_available, duty, encoder->count, sample->vbuf_mv);
+        log_drive_readback(state, duty, encoder->count, sample->vbuf_mv);
         state->readback_logged = true;
     }
     return ESP_OK;
@@ -437,7 +457,7 @@ static void release_crank(mosaico_drive_gen_handle_t drive)
     esp_err_t err;
     while ((err = mosaico_drive_gen_close(drive)) != ESP_OK) {
         if (err != last_error) {
-            ESP_LOGW(TAG, "H2 crank release failed: %s", esp_err_to_name(err));
+            ESP_LOGW(TAG, "Crank release failed: %s", esp_err_to_name(err));
             last_error = err;
         }
         vTaskDelay(pdMS_TO_TICKS(REOPEN_DELAY_MS));
@@ -448,22 +468,16 @@ static void release_crank(mosaico_drive_gen_handle_t drive)
 static void poll_crank(void *arg)
 {
     (void)arg;
-    mosaico_drive_gen_config_t config = MOSAICO_DRIVE_GEN_DEFAULT_CONFIG();
-    config.slot = MOSAICO_MODULE_MGR_SLOT_LEFT;
-    config.allow_invalid_descriptor = true;  /* The confirmed H2 prototype has an invalid EEPROM descriptor. */
-    config.discovery_timeout_ms = DISCOVERY_TIMEOUT_MS;
-    config.adc_oversample = 2;
-    config.pwm_freq_hz = 8000;  /* Same left H2 module as the Nutcracker hardware test. */
     const TickType_t poll_ticks = pdMS_TO_TICKS(POLL_MS) > 0 ? pdMS_TO_TICKS(POLL_MS) : 1;
     crank_encoder_t encoder = {0};
     esp_err_t last_open_error = ESP_OK;
 
     for (;;) {
         mosaico_drive_gen_handle_t drive = NULL;
-        esp_err_t err = mosaico_drive_gen_open(&config, &drive);
+        esp_err_t err = crank_open(&drive);
         if (err != ESP_OK) {
             if (err != last_open_error) {
-                ESP_LOGW(TAG, "H2 crank unavailable: %s", esp_err_to_name(err));
+                ESP_LOGW(TAG, "Crank unavailable: %s", esp_err_to_name(err));
                 last_open_error = err;
             }
             if (drive != NULL) {
@@ -477,9 +491,7 @@ static void poll_crank(void *arg)
         bool attached = false;
         bool motion_reported = false;
         int64_t last_motion_us = 0;
-        return_drive_t return_drive = {
-            .readback_available = enable_drive_readback(),
-        };
+        return_drive_t return_drive = {0};
         mosaico_drive_gen_telemetry_t sample;
         while ((err = mosaico_drive_gen_read(drive, &sample)) == ESP_OK) {
             const int64_t now_us = esp_timer_get_time();
@@ -488,11 +500,12 @@ static void poll_crank(void *arg)
             portEXIT_CRITICAL(&sample_lock);
             if (!attached) {
                 /* Every BSP handle starts a new raw count. Preserve the displayed position. */
+                bind_drive_pins(&return_drive, sample.slot);
                 encoder.enabled = false;
                 crank_encoder_sample(&encoder, sample.encoder_count, enabled);
                 attached = true;
                 last_motion_us = now_us;
-                ESP_LOGI(TAG, "H2 encoder ready in HARVEST mode");
+                ESP_LOGI(TAG, "Encoder ready in HARVEST mode: slot=%s", mosaico_module_mgr_slot_to_name(sample.slot));
             } else {
                 const int64_t previous = encoder.count;
                 const int64_t count = crank_encoder_sample(&encoder, sample.encoder_count, enabled);
@@ -501,7 +514,7 @@ static void poll_crank(void *arg)
                 } else if (count != previous) {
                     last_motion_us = now_us;
                     if (!motion_reported) {
-                        ESP_LOGI(TAG, "H2 encoder moved: count=%" PRId64 ", forward polarity=%d",
+                        ESP_LOGI(TAG, "Crank encoder moved: count=%" PRId64 ", forward polarity=%d",
                                  count, encoder.direction);
                         motion_reported = true;
                     }
@@ -525,10 +538,13 @@ static void poll_crank(void *arg)
             stop_with_fault("crank sample or driver unavailable");
         }
         portENTER_CRITICAL(&sample_lock);
+        published.drive_deadline_us = 0;
+        published.command_gpio = GPIO_NUM_NC;
+        published.slot = MOSAICO_MODULE_MGR_SLOT_AUTO;
         published.sampled_at_us = 0;
         published.requested_at_us = 0;
         portEXIT_CRITICAL(&sample_lock);
-        ESP_LOGW(TAG, "H2 crank unavailable: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "Crank unavailable: %s", esp_err_to_name(err));
         release_crank(drive);
         vTaskDelay(pdMS_TO_TICKS(REOPEN_DELAY_MS));
     }
