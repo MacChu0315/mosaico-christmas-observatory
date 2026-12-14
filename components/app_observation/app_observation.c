@@ -11,6 +11,7 @@
 #define SHORT_REVEAL_MS UINT32_C(7500)
 #define ASTRONAUT_FISHING_REVEAL_MS UINT32_C(8000)
 #define DEFAULT_SETTLE_MS UINT32_C(700)
+#define MANUAL_RETURN_COUNTS UINT32_C(4)
 
 #define RARE_PERCENT 24U
 #define ENCOUNTER_BIT(id) (UINT32_C(1) << APP_OBSERVATION_ENCOUNTER_ ## id)
@@ -21,6 +22,7 @@
 struct app_observation {
     app_observation_config_t config;
     app_observation_snapshot_t state;
+    int64_t reveal_peak;
     uint32_t rng;
     float depth_bias;
     uint32_t common_left;
@@ -226,6 +228,7 @@ app_observation_status_t app_observation_bind_encoder(app_observation_t *handle,
     }
     handle->state.encoder_bound = true;
     handle->state.last_encoder_count = encoder_count;
+    handle->reveal_peak = encoder_count;
     refresh_derived_state(handle);
     return APP_OBSERVATION_OK;
 }
@@ -258,14 +261,25 @@ app_observation_status_t app_observation_update(app_observation_t *handle,
         }
         move_zoom(handle, previous, encoder_count, true);
         if (state->zoom_counts == handle->config.counts_per_observation) {
+            handle->reveal_peak = encoder_count;
             enter_phase(handle, APP_OBSERVATION_PHASE_REVEAL);
         }
         break;
-    case APP_OBSERVATION_PHASE_REVEAL:
-        if (state->phase_elapsed_ms >= reveal_duration(handle) && return_authorized) {
+    case APP_OBSERVATION_PHASE_REVEAL: {
+        if (encoder_count > handle->reveal_peak) {
+            handle->reveal_peak = encoder_count;
+        }
+        /* Accumulate slow reverse turns across samples and include the first
+         * edges once the change exceeds encoder jitter. */
+        const uint64_t reverse = (uint64_t)handle->reveal_peak - (uint64_t)encoder_count;
+        if (reverse >= MANUAL_RETURN_COUNTS || reverse >= state->zoom_counts) {
+            move_zoom(handle, handle->reveal_peak, encoder_count, false);
+            enter_phase(handle, state->zoom_counts ? APP_OBSERVATION_PHASE_RETURN : APP_OBSERVATION_PHASE_SETTLE);
+        } else if (state->phase_elapsed_ms >= reveal_duration(handle) && return_authorized) {
             enter_phase(handle, APP_OBSERVATION_PHASE_RETURN);
         }
         break;
+    }
     case APP_OBSERVATION_PHASE_RETURN:
         move_zoom(handle, previous, encoder_count, false);
         if (state->zoom_counts == 0) {

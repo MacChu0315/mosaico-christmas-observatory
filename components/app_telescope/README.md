@@ -46,7 +46,7 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 
 `host/platform_pc.c` 通过官方 GSP `sim_bridge` 运行同一控制器和观测模型，
 用鼠标向上拖动模拟计数：每像素 8 counts，默认 2520 counts 即累计 315 px 到顶。
-中途松开保持倍率；到顶演出后，松开鼠标显式允许模拟回程。回程中按住不动即可暂停。
+中途松开保持倍率。到顶后向下拖动可立即反摇退出，松开鼠标允许模拟回程。回程中按住不动即可暂停。
 其计时和虚拟电机实现只编入 Host 后端。
 
 设备 CMake 显式编译控制器、渲染器与素材。设备入口使用

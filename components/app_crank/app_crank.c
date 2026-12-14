@@ -45,6 +45,9 @@ typedef struct {
     int64_t stop_count;
     int64_t readback_count;
     uint32_t attempts;
+    unsigned probes;
+    bool paused;
+    bool manual_only;
     int duty;
     int peak_duty;
     int vbuf_mv;
@@ -98,12 +101,14 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
                                  "\"start_count\":%" PRId64 ",\"stop_count\":%" PRId64 ",\"returned\":%s,\"fault\":\"%s\","
                                  "\"readback_valid\":%s,\"readback_count\":%" PRId64 ",\"duty_permille\":%d,"
                                  "\"peak_duty_permille\":%d,\"vbuf_mv\":%d,"
+                                 "\"paused\":%s,\"probes\":%u,\"manual_only\":%s,"
                                  "\"drive_cmd\":%d,\"pwm1_high\":%d,\"pwm2_high\":%d,\"pwm_samples\":%d}",
                                  count, sample_age_us, quiet ? "true" : "false", requested ? "true" : "false",
                                  driving ? "true" : "false", target, diag.attempts, diag.start_count, diag.stop_count,
                                  diag.returned ? "true" : "false", diag.fault ? diag.fault : "",
                                  diag.readback_valid ? "true" : "false", diag.readback_count, diag.duty,
                                  diag.peak_duty, diag.vbuf_mv,
+                                 diag.paused ? "true" : "false", diag.probes, diag.manual_only ? "true" : "false",
                                  diag.command_level, diag.pwm1_high, diag.pwm2_high, DRIVE_READBACK_SAMPLES);
     if (written < 0 || (size_t)written >= capacity) {
         return ESP_ERR_INVALID_SIZE;
@@ -119,7 +124,9 @@ static bool sample_encoder(void *ctx, int64_t *count, bool *allowed)
     *count = published.count;
     const int64_t sampled_at_us = published.sampled_at_us;
     const bool polling_started = published.polling_started;
-    const bool ready = published.quiet || published.drive_deadline_us > 0;
+    /* Keep the same request, deadline and probe budget through an unpowered
+     * pause. The worker separately checks for a quiet shaft before restart. */
+    const bool ready = published.quiet || published.requested_at_us > 0;
     portEXIT_CRITICAL(&sample_lock);
     const bool fresh = sampled_at_us > 0 && esp_timer_get_time() - sampled_at_us < SAMPLE_TIMEOUT_US;
     *allowed = fresh && ready;
@@ -161,6 +168,7 @@ static void latch_fault_locked(const char *reason)
 {
     (void)gpio_set_level(H2_DRIVE_CMD, 0);
     published.drive_deadline_us = 0;
+    published.diagnostics.paused = false;
     if (!published.faulted) {
         published.diagnostics.fault = reason;
         published.diagnostics.stop_count = published.count;
@@ -257,8 +265,14 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
     portEXIT_CRITICAL(&sample_lock);
 
     if (faulted || requested_at_us == 0 || now_us - requested_at_us >= COMMAND_TIMEOUT_US) {
-        if (state->driving && !faulted && encoder->count > target) {
+        if (!faulted && encoder->count > target && motion->started && motion->stop == CRANK_RETURN_OK) {
             stop_with_fault("return request lost");
+        }
+        if (motion->started) {
+            portENTER_CRITICAL(&sample_lock);
+            published.diagnostics.paused = false;
+            published.diagnostics.manual_only = false;
+            portEXIT_CRITICAL(&sample_lock);
         }
         *motion = (crank_return_t) {
             0
@@ -266,15 +280,18 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         state->readback_logged = false;
         return stop_drive(drive, state);
     }
-    if (!state->driving && !quiet && !motion->started) {
+    if (!state->driving && !quiet) {
         return ESP_OK;
     }
 
+    if (motion->stop == CRANK_RETURN_STALLED) {
+        return ESP_OK;
+    }
+    const crank_return_stage_t previous_stage = motion->stage;
     const int16_t duty = crank_return_duty(motion, now_us, encoder->count, target, encoder->direction,
                                            sample->speed_cps);
-    if (motion->stop != CRANK_RETURN_OK) {
+    if (motion->stop != CRANK_RETURN_OK && motion->stop != CRANK_RETURN_STALLED) {
         static const char *const reasons[] = {
-            [CRANK_RETURN_STALLED] = "encoder stopped moving",
             [CRANK_RETURN_TIMEOUT] = "time limit reached",
             [CRANK_RETURN_WRONG_WAY] = "encoder moved against return",
             [CRANK_RETURN_OVERSPEED] = "speed limit exceeded",
@@ -282,16 +299,28 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         stop_with_fault(reasons[motion->stop]);
     }
     if (duty == 0) {
-        const bool at_target = state->driving && motion->stop == CRANK_RETURN_OK;
+        const bool at_target = state->driving && encoder->count <= target;
         const esp_err_t err = stop_drive(drive, state);
-        if (at_target && err == ESP_OK) {
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (!at_target && (previous_stage != motion->stage || motion->stop == CRANK_RETURN_STALLED)) {
+            const bool exhausted = motion->stop == CRANK_RETURN_STALLED;
+            portENTER_CRITICAL(&sample_lock);
+            published.diagnostics.paused = !exhausted;
+            published.diagnostics.manual_only = exhausted;
+            published.diagnostics.stop_count = encoder->count;
+            portEXIT_CRITICAL(&sample_lock);
+            ESP_LOGI(TAG, "H2 return %s at count=%" PRId64, exhausted ? "needs manual return" : "paused", encoder->count);
+        }
+        if (at_target) {
             portENTER_CRITICAL(&sample_lock);
             published.diagnostics.returned = true;
             published.diagnostics.stop_count = encoder->count;
             portEXIT_CRITICAL(&sample_lock);
             ESP_LOGI(TAG, "H2 returned to target: count=%" PRId64, encoder->count);
         }
-        return err;
+        return ESP_OK;
     }
 
     if (!state->driving) {
@@ -303,13 +332,21 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         }
         state->driving = true;
         portENTER_CRITICAL(&sample_lock);
-        const uint32_t attempts = published.diagnostics.attempts + 1;
-        published.diagnostics = (crank_diagnostics_t) {
-            .attempts = attempts,
-            .start_count = encoder->count,
-        };
+        if (motion->stage == CRANK_RETURN_PROBE) {
+            published.diagnostics.paused = false;
+            published.diagnostics.probes = motion->probes;
+        } else {
+            const uint32_t attempts = published.diagnostics.attempts + 1;
+            published.diagnostics = (crank_diagnostics_t) {
+                .attempts = attempts,
+                .start_count = encoder->count,
+            };
+        }
         portEXIT_CRITICAL(&sample_lock);
-        ESP_LOGI(TAG, "H2 return started: count=%" PRId64 ", target=%" PRId64, encoder->count, target);
+        ESP_LOGI(TAG, "H2 return %s: count=%" PRId64 ", target=%" PRId64,
+                 motion->stage == CRANK_RETURN_PROBE ? "probe" : "started", encoder->count, target);
+    } else if (previous_stage == CRANK_RETURN_PROBE && motion->stage == CRANK_RETURN_RUN) {
+        ESP_LOGI(TAG, "H2 return resumed: count=%" PRId64, encoder->count);
     }
 
     const int64_t arm_time_us = esp_timer_get_time();
@@ -439,7 +476,7 @@ static void poll_crank(void *arg)
             vTaskDelay(poll_ticks);
         }
 
-        if (return_drive.driving) {
+        if (return_drive.driving || return_drive.motion.stage == CRANK_RETURN_PAUSE) {
             stop_with_fault("crank sample or driver unavailable");
         }
         portENTER_CRITICAL(&sample_lock);

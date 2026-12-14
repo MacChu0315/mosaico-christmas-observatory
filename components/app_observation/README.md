@@ -38,12 +38,12 @@ first update after create/reset also binds without moving zoom.
 | Phase | Encoder behavior | Exit |
 | --- | --- | --- |
 | `OBSERVE` | Positive deltas increase zoom, negative deltas reduce it; clamp to the configured range. No motion holds zoom indefinitely. | Reaching maximum starts `REVEAL`. |
-| `REVEAL` | Keep maximum zoom. Sample the encoder but ignore movement. | Reveal duration has elapsed **and** `return_authorized` is true. |
+| `REVEAL` | Extra forward turns hold maximum zoom. A manual reversal of four counts starts shrinking immediately, including those first counts. | Reverse by hand, or wait for the reveal duration and `return_authorized`. A full reversal in one sample goes straight to `SETTLE`. |
 | `RETURN` | Only actual negative deltas reduce zoom. Positive deltas and elapsed time cannot move zoom. | Reaching zero starts `SETTLE`. |
 | `SETTLE` | Keep zero zoom and keep sampling the encoder baseline. | Settling duration has elapsed. Begin the next round in `OBSERVE`. |
 
 The default maximum is 2520 counts (three turns at 840 counts per turn).
-Asteroids spin continuously and stay at maximum for at least 3500 ms.
+Without manual reversal, asteroids spin continuously and stay at maximum for at least 3500 ms.
 Santa receives 1750 ms of visible gift animation from 68% target depth, with any
 remainder played at the peak before the 5000 ms greeting. The astronaut
 plays for 8000 ms. Cat, snail and mouse play for 7500 ms. Settling takes 700 ms.
@@ -74,7 +74,7 @@ or authorization changes.
 `return_requested` becomes true when a reveal has played its minimum duration,
 even while permission is absent, and stays true in `RETURN`. It is a request,
 not proof that the user released the handle and not authorization to run a motor.
-`return_authorized` permits only the `REVEAL` to `RETURN` transition. In `RETURN`,
+`return_authorized` gates the timed transition. Manual reversal requires no motor permission. In `RETURN`,
 the model always follows actual reverse encoder movement, including manual
 movement; it does not command hardware or synthesize progress.
 

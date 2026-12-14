@@ -12,12 +12,21 @@ typedef enum {
     CRANK_RETURN_OVERSPEED,
 } crank_return_stop_t;
 
+typedef enum {
+    CRANK_RETURN_RUN,
+    CRANK_RETURN_PAUSE,
+    CRANK_RETURN_PROBE,
+} crank_return_stage_t;
+
 typedef struct {
     bool started;
     bool moving;
     int64_t started_us;
     int64_t progress_us;
     int64_t furthest_count;
+    int64_t stage_until_us;
+    unsigned probes;
+    crank_return_stage_t stage;
     unsigned duty;
     crank_return_stop_t stop;
 } crank_return_t;

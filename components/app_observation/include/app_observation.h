@@ -63,7 +63,7 @@ typedef struct {
     uint64_t total_elapsed_ms; /**< Time since reset; saturates at UINT64_MAX. */
     bool encoder_bound;
     int64_t last_encoder_count;
-    bool return_requested;    /**< Reveal finished or RETURN; NOT drive permission. */
+    bool return_requested;    /**< Timed reveal finished or already returning. Never authorizes motor output. */
     int64_t return_target_count; /**< Current count minus effective zoom counts. */
     float target_zoom01;      /**< Visual depth of this discovery, independent of the motor target. */
     int16_t target_dx_px;     /**< Horizontal offset at maximum zoom, in screen pixels. */
@@ -89,8 +89,8 @@ app_observation_status_t app_observation_bind_encoder(app_observation_t *handle,
                                                       int64_t encoder_count);
 
 /** Advance by elapsed_ms and sample cumulative encoder_count.
- * The first sample binds without movement. return_authorized only permits the
- * REVEAL -> RETURN transition; it never substitutes for actual encoder motion.
+ * The first sample binds without movement. return_authorized permits timed
+ * return. Physical reverse motion can leave REVEAL early without drive permission.
  * Invalid input leaves all model state unchanged. See README for timing rules. */
 app_observation_status_t app_observation_update(app_observation_t *handle,
                                                 int64_t encoder_count,

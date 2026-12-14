@@ -91,7 +91,7 @@ static void test_capped_counts_and_actual_reverse_motion(void)
 {
     app_observation_t *model = new_model();
     enter_asteroid_reveal(model);
-    update(model, 2800, 1000, false);
+    update(model, 2601, 1000, false);
     update(model, 2600, 1000, false);
     app_observation_snapshot_t state = snapshot(model);
     assert(state.zoom_counts == 2520);
@@ -128,6 +128,36 @@ static void test_capped_counts_and_actual_reverse_motion(void)
     assert(state.phase_elapsed_ms == 0);
     assert(state.round_index == 0);
     assert(!state.return_requested);
+    assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
+}
+
+static void test_early_manual_return(void)
+{
+    app_observation_t *model = new_model();
+    enter_asteroid_reveal(model);
+    update(model, 2800, 10, false);
+    for (int i = 1; i < 4; ++i) {
+        update(model, 2800 - i, 10, false);
+        assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+    }
+    update(model, 2796, 10, false);
+    app_observation_snapshot_t state = snapshot(model);
+    assert(state.phase == APP_OBSERVATION_PHASE_RETURN);
+    assert(state.zoom_counts == 2516 && state.return_target_count == 280);
+    assert(state.phase_elapsed_ms == 0);
+    update(model, 2796, 5000, false);
+    assert(snapshot(model).zoom_counts == 2516);
+    update(model, 280, 10, false);
+    assert(snapshot(model).phase == APP_OBSERVATION_PHASE_SETTLE);
+    update(model, 280, 700, false);
+    update(model, 2800, 10, false);
+    assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+    assert(app_observation_bind_encoder(model, 0) == APP_OBSERVATION_OK);
+    update(model, 0, 10, false);
+    assert(snapshot(model).phase == APP_OBSERVATION_PHASE_REVEAL);
+    update(model, -2520, 10, false);
+    assert(snapshot(model).phase == APP_OBSERVATION_PHASE_SETTLE);
+    assert(snapshot(model).zoom_counts == 0);
     assert(app_observation_destroy(&model) == APP_OBSERVATION_OK);
 }
 
@@ -397,6 +427,7 @@ int main(void)
 {
     test_stop_hold_and_resume();
     test_full_reveal_and_explicit_permission();
+    test_early_manual_return();
     test_capped_counts_and_actual_reverse_motion();
     test_zero_and_settle_before_next_round();
     test_signed_boundaries_and_rebinding();
@@ -404,6 +435,6 @@ int main(void)
     test_custom_config_and_independent_models();
     test_discovery_decks();
     test_reversible_discovery_paths();
-    puts("PASS: 9 observation tests including 30000 randomized rounds and 100 reversible paths");
+    puts("PASS: 10 observation tests including early return, 30000 randomized rounds and 100 reversible paths");
     return 0;
 }

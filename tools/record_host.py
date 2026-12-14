@@ -211,14 +211,26 @@ def main():
                         mark(f"crank toward {encounter}")
                         drag(400, 85, 3)
                         await_log(f"round={round_index} encounter={encounter} phase=1")
-                        hold(1.7)
-                        capture(f"{encounter}_reveal")
-                        hold(6.2 if encounter == "moon_cookie" else 2.1)
-                        capture(f"{encounter}_final_pose")
-                        if f"round={round_index} encounter={encounter} phase=2" in (output / "backend.txt").read_text():
-                            raise AssertionError(f"{encounter} return started while grip held")
-                        pointer(85, False)
-                        await_log(f"round={round_index} encounter={encounter} phase=2")
+                        returning = f"round={round_index} encounter={encounter} phase=2"
+                        if encounter == "asteroid_slab":
+                            capture("asteroid_slab_reveal")
+                            mark("reverse by hand during reveal, before the timed return")
+                            pointer(190, True)
+                            await_log(returning, timeout=2)
+                            hold(0.4)
+                            capture("asteroid_slab_early_return")
+                            if returning + " zoom=0.667 " not in (output / "backend.txt").read_text():
+                                raise AssertionError("first reverse movement was lost")
+                            pointer(190, False)
+                        else:
+                            hold(1.7)
+                            capture(f"{encounter}_reveal")
+                            hold(6.2)
+                            capture(f"{encounter}_final_pose")
+                            if returning in (output / "backend.txt").read_text():
+                                raise AssertionError(f"{encounter} return started while grip held")
+                            pointer(85, False)
+                            await_log(returning)
                         await_log(f"round={round_index + 1} encounter={following} phase=0")
                     hold(0.7)
                     capture("12_final_reset")
