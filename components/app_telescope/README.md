@@ -53,7 +53,9 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 目标写入 NVS 的 `observatory/seen_v1`，第 n 位对应枚举值 n，请保持编号稳定。
 Host 使用内存记录。两端共用 `art/album.bin`。更新原画时在应用根目录运行
 `python3 tools/compile_album.py /path/to/Mosaico-Observatory-v7-Source-and-Video.zip`
-重新生成图鉴素材。
+重新生成图鉴素材。英文文字已绘入素材，设备无需加载字体。生成脚本默认从
+`/usr/share/fonts/opentype/noto` 读取 `NotoSerifCJK-Bold.ttc` 和 `NotoSansCJK-Bold.ttc`，
+可用 `--fonts` 指定其他字体目录。
 
 设备 CMake 显式编译控制器、渲染器与素材。设备入口使用
 [`app_crank`](../app_crank/README.md) 读取左侧 H2 编码器，并在演出结束和摇把静止后回程。
