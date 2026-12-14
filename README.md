@@ -1,4 +1,8 @@
-# 平安夜观测站 · Christmas Observatory
+# 圣诞观测站 · Christmas Observatory
+
+![圣诞观测站封面](website/01-cover.png)
+
+[玩法介绍](website/readme.md) · [模拟器演示视频](website/02-demo.mp4) · [观测图鉴](website/04-discoveries.png) · [发布素材](website/)
 
 这是面向 ESP-Mosaico 的 **GSP 1.5.1 观测应用**。观测逻辑和绘制使用 C，
 由官方 `sim_bridge` 与模拟器执行，画面按 Mosaico 的 **480 × 480、RGB565** 目标运行。
@@ -11,6 +15,12 @@
 其中包含 `mosaico_drive_gen_set_drive_brake()`。单独复制应用时，需恢复工作区依赖及相对路径。
 
 ## 启动预览
+
+在已有的 Vibe 工作区根目录中，将本仓库克隆到应用目录。
+
+```sh
+git clone https://github.com/MacChu0315/mosaico-christmas-observatory.git projects/christmas_observatory
+```
 
 从 **vibe 工作区根目录**运行：
 
