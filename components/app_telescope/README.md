@@ -45,9 +45,15 @@ esp_gsp_err_t err = app_telescope_create(ui, &platform, &controller);
 ## Host 与设备边界
 
 `host/platform_pc.c` 通过官方 GSP `sim_bridge` 运行同一控制器和观测模型，
-用鼠标向上拖动模拟计数：每像素 8 counts，默认 2520 counts 即累计 315 px 到顶。
-中途松开保持倍率。到顶后向下拖动可立即反摇退出，松开鼠标允许模拟回程。回程中按住不动即可暂停。
+开场后第一次上下拖动决定放大方向，每像素 8 counts，默认 2520 counts 即累计 315 px 到顶。
+中途松开保持倍率。到顶后反向拖动可立即退出，松开鼠标允许模拟回程。回程中按住不动即可暂停。
 其计时和虚拟电机实现只编入 Host 后端。
+
+左上角 60 × 60 px 模拟设备 AI 键，切换图鉴。设备在首次到顶时由后台任务把已发现的
+目标写入 NVS 的 `observatory/seen_v1`，第 n 位对应枚举值 n，请保持编号稳定。
+Host 使用内存记录。两端共用 `art/album.bin`。更新原画时在应用根目录运行
+`python3 tools/compile_album.py /path/to/Mosaico-Observatory-v7-Source-and-Video.zip`
+重新生成图鉴素材。
 
 设备 CMake 显式编译控制器、渲染器与素材。设备入口使用
 [`app_crank`](../app_crank/README.md) 读取左侧 H2 编码器，并在演出结束和摇把静止后回程。

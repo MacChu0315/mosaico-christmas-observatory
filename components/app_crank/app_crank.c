@@ -66,12 +66,15 @@ static struct {
     int64_t drive_deadline_us;
     crank_diagnostics_t diagnostics;
     bool polling_started;
+    bool input_enabled;
+    int direction;
     bool quiet;
     bool faulted;
 } published;
 
 typedef struct {
     crank_return_t motion;
+    int64_t suspended_us;
     int16_t applied_duty;
     bool driving;
     bool readback_available;
@@ -93,17 +96,20 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
     const bool quiet = published.quiet;
     const bool driving = published.drive_deadline_us > 0;
     const bool requested = published.requested_at_us > 0;
+    const bool enabled = published.input_enabled;
+    const int direction = published.direction;
     portEXIT_CRITICAL(&sample_lock);
     const int64_t sample_age_us = sampled_at_us > 0 ? esp_timer_get_time() - sampled_at_us : -1;
     const int written = snprintf((char *)response, capacity,
-                                 "{\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
+                                 "{\"enabled\":%s,\"direction\":%d,\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
                                  "\"requested\":%s,\"driving\":%s,\"target\":%" PRId64 ",\"attempts\":%" PRIu32 ","
                                  "\"start_count\":%" PRId64 ",\"stop_count\":%" PRId64 ",\"returned\":%s,\"fault\":\"%s\","
                                  "\"readback_valid\":%s,\"readback_count\":%" PRId64 ",\"duty_permille\":%d,"
                                  "\"peak_duty_permille\":%d,\"vbuf_mv\":%d,"
                                  "\"paused\":%s,\"probes\":%u,\"manual_only\":%s,"
                                  "\"drive_cmd\":%d,\"pwm1_high\":%d,\"pwm2_high\":%d,\"pwm_samples\":%d}",
-                                 count, sample_age_us, quiet ? "true" : "false", requested ? "true" : "false",
+                                 enabled ? "true" : "false", direction, count, sample_age_us, quiet ? "true" : "false",
+                                 requested ? "true" : "false",
                                  driving ? "true" : "false", target, diag.attempts, diag.start_count, diag.stop_count,
                                  diag.returned ? "true" : "false", diag.fault ? diag.fault : "",
                                  diag.readback_valid ? "true" : "false", diag.readback_count, diag.duty,
@@ -117,6 +123,17 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
     return ESP_OK;
 }
 
+static void set_input_enabled(void *ctx, bool enabled)
+{
+    (void)ctx;
+    portENTER_CRITICAL(&sample_lock);
+    published.input_enabled = enabled;
+    if (!enabled) {
+        published.requested_at_us = 0;
+    }
+    portEXIT_CRITICAL(&sample_lock);
+}
+
 static bool sample_encoder(void *ctx, int64_t *count, bool *allowed)
 {
     (void)ctx;
@@ -126,7 +143,7 @@ static bool sample_encoder(void *ctx, int64_t *count, bool *allowed)
     const bool polling_started = published.polling_started;
     /* Keep the same request, deadline and probe budget through an unpowered
      * pause. The worker separately checks for a quiet shaft before restart. */
-    const bool ready = published.quiet || published.requested_at_us > 0;
+    const bool ready = published.input_enabled && (published.quiet || published.requested_at_us > 0);
     portEXIT_CRITICAL(&sample_lock);
     const bool fresh = sampled_at_us > 0 && esp_timer_get_time() - sampled_at_us < SAMPLE_TIMEOUT_US;
     *allowed = fresh && ready;
@@ -139,7 +156,7 @@ static void command_return(void *ctx, bool active, int64_t target)
     (void)ctx;
     const int64_t requested_at_us = active ? esp_timer_get_time() : 0;
     portENTER_CRITICAL(&sample_lock);
-    if (active && !published.faulted) {
+    if (active && published.input_enabled && !published.faulted) {
         published.return_target = target;
         published.requested_at_us = requested_at_us;
     } else {
@@ -160,6 +177,7 @@ const app_telescope_platform_t *app_crank_platform(void)
         .sample_encoder = sample_encoder,
         .command_return = command_return,
         .clock_ms = clock_ms,
+        .set_input_enabled = set_input_enabled,
     };
     return &platform;
 }
@@ -262,8 +280,28 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
     const int64_t requested_at_us = published.requested_at_us;
     const int64_t target = published.return_target;
     const bool faulted = published.faulted;
+    const bool enabled = published.input_enabled;
     portEXIT_CRITICAL(&sample_lock);
 
+    if (!enabled) {
+        if (motion->started && !state->suspended_us) {
+            state->suspended_us = now_us;
+        }
+        return stop_drive(drive, state);
+    }
+    if (state->suspended_us) {
+        /* Closing the album needs a new UI request and a quiet crank. Keep
+         * the current round's drive budget and lockouts across the pause. */
+        if (!faulted && encoder->count > target && (!requested_at_us || !quiet)) {
+            return ESP_OK;
+        }
+        const int64_t paused_us = now_us - state->suspended_us;
+        state->suspended_us = 0;
+        motion->started_us += paused_us;
+        motion->progress_us += paused_us;
+        motion->stage_until_us += paused_us;
+        motion->duty = 0;
+    }
     if (faulted || requested_at_us == 0 || now_us - requested_at_us >= COMMAND_TIMEOUT_US) {
         if (!faulted && encoder->count > target && motion->started && motion->stop == CRANK_RETURN_OK) {
             stop_with_fault("return request lost");
@@ -445,16 +483,22 @@ static void poll_crank(void *arg)
         mosaico_drive_gen_telemetry_t sample;
         while ((err = mosaico_drive_gen_read(drive, &sample)) == ESP_OK) {
             const int64_t now_us = esp_timer_get_time();
+            portENTER_CRITICAL(&sample_lock);
+            const bool enabled = published.input_enabled;
+            portEXIT_CRITICAL(&sample_lock);
             if (!attached) {
                 /* Every BSP handle starts a new raw count. Preserve the displayed position. */
-                crank_encoder_attach(&encoder, sample.encoder_count);
+                encoder.enabled = false;
+                crank_encoder_sample(&encoder, sample.encoder_count, enabled);
                 attached = true;
                 last_motion_us = now_us;
                 ESP_LOGI(TAG, "H2 encoder ready in HARVEST mode");
             } else {
                 const int64_t previous = encoder.count;
-                const int64_t count = crank_encoder_update(&encoder, sample.encoder_count);
-                if (count != previous) {
+                const int64_t count = crank_encoder_sample(&encoder, sample.encoder_count, enabled);
+                if (!enabled) {
+                    last_motion_us = now_us;
+                } else if (count != previous) {
                     last_motion_us = now_us;
                     if (!motion_reported) {
                         ESP_LOGI(TAG, "H2 encoder moved: count=%" PRId64 ", forward polarity=%d",
@@ -466,6 +510,7 @@ static void poll_crank(void *arg)
             const bool quiet = now_us - last_motion_us >= QUIET_BEFORE_RETURN_US;
             portENTER_CRITICAL(&sample_lock);
             published.count = encoder.count;
+            published.direction = encoder.direction;
             published.sampled_at_us = now_us;
             published.quiet = quiet;
             portEXIT_CRITICAL(&sample_lock);

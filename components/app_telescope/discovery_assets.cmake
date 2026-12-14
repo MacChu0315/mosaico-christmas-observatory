@@ -7,4 +7,5 @@ add_custom_command(
     OUTPUT "${discovery_data_source}"
     COMMAND "${Python3_EXECUTABLE}" "${discovery_generator}" embed "${discovery_data_source}"
     DEPENDS "${discovery_generator}" "${discovery_asset_dir}/manifest.json" ${discovery_packs}
+        "${CMAKE_CURRENT_LIST_DIR}/art/album.bin"
     VERBATIM)

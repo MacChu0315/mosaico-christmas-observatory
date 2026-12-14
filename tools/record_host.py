@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--sim", default=str(Path.home() / ".cache/esp-mosaico/sim/1.5.1/sim"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--initial-only", action="store_true")
+    parser.add_argument("--reverse", action="store_true", help="start zoom with a downward drag")
     args = parser.parse_args()
     if not args.gsp_root:
         parser.error("--gsp-root or ESP_GSP_COMPONENT_DIR is required")
@@ -102,7 +103,13 @@ def main():
                     print(json.dumps(event), flush=True)
 
                 def pointer(y, pressed):
-                    call("feed_pointer", {"x": 240, "y": round(y), "pressed": pressed})
+                    call("feed_pointer", {"x": 240, "y": round(480 - y if args.reverse else y), "pressed": pressed})
+
+                def album(state, mask):
+                    for pressed in (True, False):
+                        call("feed_pointer", {"x": 40, "y": 40, "pressed": pressed})
+                    await_log(f"album={state} seen=0x{mask:03x}")
+                    hold(0.4)
 
                 def capture(name=None):
                     path = frames / f"frame_{len(captures):04d}.png"
@@ -143,15 +150,15 @@ def main():
                 if not args.initial_only:
                     hold(0.6)
                     mark("crank during opening; discard this motion on entry")
-                    drag(390, 230, 0.8)
-                    pointer(230, False)
+                    drag(230, 390, 0.8)
+                    pointer(390, False)
                 initial = "round=0 encounter=asteroid phase=0 zoom=0.000 count="
                 await_log(initial)
                 if not args.initial_only:
                     log = (output / "backend.txt").read_text()
                     first_count = re.search(re.escape(initial) + r"(-?\d+)", log)
-                    if first_count is None or int(first_count[1]) <= 0:
-                        raise AssertionError("opening motion did not reach the fresh encoder baseline")
+                    if first_count is None or int(first_count[1]) != 0:
+                        raise AssertionError("opening motion changed the encoder baseline")
                 mark("initial sky")
                 hold(1)
                 capture("01_initial")
@@ -164,6 +171,12 @@ def main():
                     mark("release midway; magnification holds")
                     hold(2)
                     capture("03_mid_hold_end")
+                    album("open", 0)
+                    capture("album_empty")
+                    drag(400, 250, 0.4)
+                    pointer(250, False)
+                    album("closed", 0)
+                    capture("album_resume")
                     mark("continue cranking to asteroid")
                     drag(400, 210, 2)
                     await_log("round=0 encounter=asteroid phase=1")
@@ -187,6 +200,9 @@ def main():
                     await_log("round=1 encounter=santa phase=0")
                     hold(0.5)
                     capture("07_reset")
+                    album("open", 1)
+                    capture("album_first")
+                    album("closed", 1)
                     mark("second observation: crank toward Santa")
                     drag(400, 85, 3)
                     await_log("round=1 encounter=santa phase=1")
@@ -234,6 +250,9 @@ def main():
                         await_log(f"round={round_index + 1} encounter={following} phase=0")
                     hold(0.7)
                     capture("12_final_reset")
+                    album("open", 0x843)
+                    capture("album_four")
+                    album("closed", 0x843)
                     log = (output / "backend.txt").read_text()
                     observed = re.findall(r"round=(\d+) encounter=(\w+) phase=(\d)", log)
                     kinds = ["asteroid", "santa", "asteroid_slab", "moon_cookie"]

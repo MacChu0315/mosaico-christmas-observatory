@@ -12,11 +12,17 @@ typedef struct {
     uint64_t (*clock_ms)(void *);
     void *ctx;
     uint32_t seed; /**< Reproducible Host sequence. Device uses hardware randomness. */
+    void (*set_input_enabled)(void *ctx, bool enabled);
+    bool (*take_album_press)(void *ctx);
+    uint16_t initial_seen;
+    void (*save_seen)(void *ctx, uint16_t seen);
 } app_telescope_platform_t;
 typedef struct {
     app_observation_snapshot_t observation;
     esp_gsp_err_t last_error;
     unsigned frames_sent, frames_skipped;
+    uint16_t seen;
+    bool album_open;
 } app_telescope_snapshot_t;
 /* ui outlives controller; out points to NULL. NULL platform disables input/output. */
 esp_gsp_err_t app_telescope_create(esp_gsp_handle_t ui, const app_telescope_platform_t *platform,

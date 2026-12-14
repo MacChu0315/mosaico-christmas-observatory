@@ -89,6 +89,11 @@ def embed(output):
     subjects = {a["id"]: a for a in manifest["assets"]}
     with output.open("w", encoding="utf-8") as stream:
         stream.write('#include "discovery_data.h"\n')
+        album = (ART / "album.bin").read_bytes()
+        stream.write("const uint8_t album_z[] = {\n")
+        for offset in range(0, len(album), 64):
+            stream.write(",".join(map(str, album[offset : offset + 64])) + ",\n")
+        stream.write("};\nconst unsigned album_z_size = sizeof(album_z);\n")
         for name in SUBJECTS:
             data = (OUTPUT / f"{name}.bin").read_bytes()
             stream.write(f"static const uint8_t bytes_{name}[] = {{\n")

@@ -22,12 +22,19 @@ static void check_direction(int direction)
     assert(app_observation_create(NULL, &observation) == APP_OBSERVATION_OK);
     assert(app_observation_bind_encoder(observation, encoder.count) == APP_OBSERVATION_OK);
 
-    crank_encoder_attach(&encoder, 100);
-    check_zoom(observation, crank_encoder_update(&encoder, 100 - direction), 0);
+    check_zoom(observation, crank_encoder_sample(&encoder, 100 + direction * 800, false), 0);
+    check_zoom(observation, crank_encoder_sample(&encoder, 100, false), 0);
     assert(encoder.direction == 0);
-    check_zoom(observation, crank_encoder_update(&encoder, 100 + direction * 80), 80);
+    check_zoom(observation, crank_encoder_sample(&encoder, 100, true), 0);
+    check_zoom(observation, crank_encoder_sample(&encoder, 100 - direction, true), 0);
+    assert(encoder.direction == 0);
+    check_zoom(observation, crank_encoder_sample(&encoder, 100 + direction * 80, true), 80);
+    assert(encoder.direction == direction);
     check_zoom(observation, crank_encoder_update(&encoder, 100 + direction * 80), 80);
     check_zoom(observation, crank_encoder_update(&encoder, 100 + direction * 60), 60);
+    check_zoom(observation, crank_encoder_sample(&encoder, 9000, false), 60);
+    check_zoom(observation, crank_encoder_sample(&encoder, -9000, true), 60);
+    assert(encoder.direction == direction);
 
     /* A new BSP handle starts its raw count over. Preserve zoom and direction. */
     crank_encoder_attach(&encoder, 0);

@@ -13,6 +13,8 @@ static struct {
     int64_t return_target;
     int32_t last_y;
     uint64_t last_sample_ms;
+    int direction;
+    bool enabled, album_press, album_key_down;
     bool held, returning;
 } backend;
 static uint64_t clock_ms(void *ctx)
@@ -49,31 +51,64 @@ static void command_return(void *ctx, bool active, int64_t target)
     backend.returning = active;
     backend.return_target = target;
 }
+static void set_input_enabled(void *ctx, bool enabled)
+{
+    (void)ctx;
+    backend.enabled = enabled;
+    backend.held = false;
+    backend.returning = false;
+}
+
+static bool take_album_press(void *ctx)
+{
+    (void)ctx;
+    const bool pending = backend.album_press;
+    backend.album_press = false;
+    return pending;
+}
+
 static void pointer(esp_gsp_handle_t ui, int32_t x, int32_t y, bool pressed, void *ctx)
 {
     (void)ui;
-    (void)x;
     (void)ctx;
-    if (pressed && backend.held) {
-        backend.encoder += (backend.last_y - y) * 8.0;
+    /* Host-only stand-in for the physical AI key. */
+    if (backend.album_key_down || (pressed && !backend.held && x >= 0 && y >= 0 && x < 60 && y < 60)) {
+        if (!backend.album_key_down) {
+            backend.album_press = true;
+        }
+        backend.album_key_down = pressed;
+        return;
+    }
+    if (!backend.enabled) {
+        return;
+    }
+    if (pressed && backend.held && backend.last_y != y) {
+        const int delta = backend.last_y - y;
+        if (!backend.direction) {
+            backend.direction = delta > 0 ? 1 : -1;
+        }
+        backend.encoder += delta * 8.0 * backend.direction;
     }
     backend.held = pressed;
     backend.last_y = y;
 }
 esp_gsp_err_t gsp_bridge_app_init(esp_gsp_handle_t ui)
 {
+    backend.direction = 0;
     const char *seed = getenv("OBSERVATORY_SEED");
     app_telescope_platform_t platform = {
         .sample_encoder = sample, .command_return = command_return, .clock_ms = clock_ms, .ctx = NULL,
         .seed = seed ? (uint32_t)strtoul(seed, NULL, 10) : (uint32_t)clock_ms(NULL),
+        .set_input_enabled = set_input_enabled,
+        .take_album_press = take_album_press,
     };
     esp_gsp_err_t err = app_telescope_create(ui, &platform, &backend.controller);
     if (err != ESP_GSP_OK) {
         return err;
     }
     err = esp_gsp_set_pointer_observer(ui, pointer, NULL);
-    fprintf(stderr, "observatory_host: drag upward to crank; release mid-way to hold; "
-            "hold pointer at peak to delay return. Input and motor are simulated.\n");
+    fprintf(stderr, "observatory_host: first drag after intro sets zoom direction; "
+            "tap top left for the album. Input and motor are simulated.\n");
     return err;
 }
 void gsp_bridge_app_deinit(esp_gsp_handle_t ui)

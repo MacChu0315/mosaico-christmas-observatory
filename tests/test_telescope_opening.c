@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "app_telescope.h"
+#include "album.h"
 #include "opening.h"
 #include "discovery_data.h"
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 enum { RED = 0xf800, GREEN = 0x07e0, BLUE = 0x001f, STAR = 0x03ff };
 
@@ -31,10 +33,50 @@ static struct {
     unsigned samples;
     unsigned commands;
     uint16_t first_pixel;
+    uint16_t saved;
+    unsigned saves;
+    bool enabled;
+    bool press;
     bool available;
     esp_gsp_timer_cb_t tick;
     void *tick_ctx;
 } fake;
+
+struct album_art {
+    int reserved;
+};
+
+album_art_t *album_create(void)
+{
+    return calloc(1, sizeof(album_art_t));
+}
+
+void album_draw(const album_art_t *art, uint16_t seen, uint16_t *screen)
+{
+    assert(art);
+    screen[0] = seen;
+}
+
+static void enable(void *ctx, bool enabled)
+{
+    (void)ctx;
+    fake.enabled = enabled;
+}
+
+static bool take_press(void *ctx)
+{
+    (void)ctx;
+    bool pressed = fake.press;
+    fake.press = false;
+    return pressed;
+}
+
+static void save(void *ctx, uint16_t seen)
+{
+    (void)ctx;
+    fake.saved = seen;
+    ++fake.saves;
+}
 
 struct sky_renderer {
     int reserved;
@@ -143,6 +185,8 @@ int main(void)
 {
     const app_telescope_platform_t platform = {
         .sample_encoder = sample, .command_return = command, .clock_ms = clock_ms,
+        .set_input_enabled = enable, .take_album_press = take_press,
+        .initial_seen = 2, .save_seen = save,
     };
     esp_gsp_handle_t ui = (esp_gsp_handle_t)&fake;
     app_telescope_handle_t telescope = NULL;
@@ -168,17 +212,38 @@ int main(void)
     assert(observation.phase == APP_OBSERVATION_PHASE_OBSERVE);
     assert(observation.total_elapsed_ms == 0 && observation.zoom_counts == 0);
     assert(observation.last_encoder_count == 30 && fake.first_pixel == STAR && fake.samples == 2);
+    assert(!fake.enabled);
 
     fake.available = true;
     fake.count = 5000;
     observation = advance(ui, telescope, 133 + 8500);
     assert(observation.total_elapsed_ms == 0 && observation.zoom_counts == 0);
     assert(observation.last_encoder_count == 5000 && fake.first_pixel == STAR);
+    assert(fake.enabled);
 
     fake.count += 70;
     observation = advance(ui, telescope, 133 + 8533);
     assert(observation.total_elapsed_ms == 33 && observation.zoom_counts == 70);
-    assert(fake.commands == 8 && app_telescope_destroy(&telescope) == ESP_GSP_OK);
-    puts("PASS: opening cards, live sky handoff, stale encoder retry and clean observation baseline");
+    assert(fake.commands == 8 && fake.saves == 0);
+    fake.press = true;
+    advance(ui, telescope, 9000);
+    assert(!fake.enabled && fake.first_pixel == 2);
+    fake.count += 3000;
+    advance(ui, telescope, 15000);
+    fake.press = true;
+    observation = advance(ui, telescope, 16000);
+    assert(fake.enabled && fake.first_pixel == STAR);
+    assert(observation.total_elapsed_ms == 33 && observation.zoom_counts == 70 && fake.saves == 0);
+    fake.count += 2450;
+    observation = advance(ui, telescope, 16033);
+    assert(observation.phase == APP_OBSERVATION_PHASE_REVEAL && fake.saved == 3 && fake.saves == 1);
+    fake.press = true;
+    advance(ui, telescope, 16066);
+    assert(!fake.enabled && fake.first_pixel == 3);
+    fake.press = true;
+    observation = advance(ui, telescope, 26066);
+    assert(fake.enabled && observation.phase_elapsed_ms == 0 && fake.first_pixel == STAR);
+    assert(fake.saves == 1 && app_telescope_destroy(&telescope) == ESP_GSP_OK && !fake.enabled);
+    puts("PASS: opening, fresh baseline, album pause, restore and unlock at peak");
     return 0;
 }
