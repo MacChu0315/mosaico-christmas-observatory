@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum { CRANK_ASSIST_MAX_DUTY = 600 };
+
 typedef enum {
     CRANK_RETURN_OK,
     CRANK_RETURN_STALLED,
@@ -21,6 +23,8 @@ typedef enum {
 typedef struct {
     bool started;
     bool moving;
+    bool v12_profile;
+    bool displaced; /* Any movement cancels extra starting torque, even below the progress threshold. */
     int64_t started_us;
     int64_t progress_us;
     int64_t furthest_count;

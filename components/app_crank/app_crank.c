@@ -4,6 +4,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 
+#include "bsp/esp_mosaico.h"
 #include "bsp/subboard.h"
 #include "crank_discovery.h"
 #include "crank_encoder.h"
@@ -79,6 +80,7 @@ typedef struct {
     int64_t suspended_us;
     int16_t applied_duty;
     bool driving;
+    bool v12_profile;
     gpio_num_t command_gpio;
     gpio_num_t pwm1_gpio;
     gpio_num_t pwm2_gpio;
@@ -346,6 +348,9 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         return ESP_OK;
     }
     const crank_return_stage_t previous_stage = motion->stage;
+    if (!motion->started) {
+        motion->v12_profile = state->v12_profile;
+    }
     const int16_t duty = crank_return_duty(motion, now_us, encoder->count, target, encoder->direction,
                                            sample->speed_cps);
     if (motion->stop != CRANK_RETURN_OK && motion->stop != CRANK_RETURN_STALLED) {
@@ -430,7 +435,8 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
 
     /* The BSP is already in DRIVE, so this update only changes PWM. A watchdog
      * cutoff between arming and this call cannot be undone by this call. */
-    if (state->applied_duty != duty) {
+    const bool changed = state->applied_duty != duty;
+    if (changed) {
         const esp_err_t err = mosaico_drive_gen_set_drive_brake(drive, duty);
         if (err != ESP_OK) {
             stop_with_fault(esp_err_to_name(err));
@@ -444,7 +450,8 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         }
         portEXIT_CRITICAL(&sample_lock);
     }
-    if (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US) {
+    const bool assist_peak = changed && (duty == CRANK_ASSIST_MAX_DUTY || duty == -CRANK_ASSIST_MAX_DUTY);
+    if (assist_peak || (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US)) {
         log_drive_readback(state, duty, encoder->count, sample->vbuf_mv);
         state->readback_logged = true;
     }
@@ -469,6 +476,10 @@ static void poll_crank(void *arg)
 {
     (void)arg;
     const TickType_t poll_ticks = pdMS_TO_TICKS(POLL_MS) > 0 ? pdMS_TO_TICKS(POLL_MS) : 1;
+    bsp_board_variant_t variant;
+    const esp_err_t variant_err = bsp_board_variant_get(&variant);
+    const bool v12_profile = variant_err == ESP_OK && variant == BSP_BOARD_VARIANT_V1_2;
+    ESP_LOGI(TAG, "Crank v1.2 profile: %s", v12_profile ? "enabled" : "off");
     crank_encoder_t encoder = {0};
     esp_err_t last_open_error = ESP_OK;
 
@@ -491,7 +502,7 @@ static void poll_crank(void *arg)
         bool attached = false;
         bool motion_reported = false;
         int64_t last_motion_us = 0;
-        return_drive_t return_drive = {0};
+        return_drive_t return_drive = { .v12_profile = v12_profile };
         mosaico_drive_gen_telemetry_t sample;
         while ((err = mosaico_drive_gen_read(drive, &sample)) == ESP_OK) {
             const int64_t now_us = esp_timer_get_time();

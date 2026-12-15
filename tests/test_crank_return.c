@@ -33,6 +33,59 @@ static void check_starting_friction(void)
     assert(state.stage == CRANK_RETURN_PAUSE && state.stop == CRANK_RETURN_OK);
 }
 
+static void check_start_assist(int sign)
+{
+    crank_return_t assisted = { .v12_profile = true };
+    crank_return_t original = {0};
+    crank_return_t near_home = assisted;
+    crank_return_t nudged = assisted;
+    for (int us = 0; us < 250000; us += 10000) {
+        const int base = crank_return_duty(&original, us, 3101, 582, sign, 0) * sign;
+        const int duty = crank_return_duty(&assisted, us, 3101, 582, sign, 0) * sign;
+        assert(base <= 480);
+        if (us < 80000) {
+            assert(duty == (us / 10000 + 1) * 60);
+        } else if (us >= 220000) {
+            assert(duty == base);
+        } else {
+            assert(duty > 480 && duty <= 600);
+        }
+        assert(crank_return_duty(&near_home, us, 200, 0, sign, 0) * sign <= 480);
+        const int count = us == 180000 ? 3100 : 3101;
+        const int nudged_duty = crank_return_duty(&nudged, us, count, 582, sign, 0) * sign;
+        if (us == 90000 || us == 170000) {
+            assert(nudged_duty == 600);
+        }
+        if (us >= 180000) {
+            assert(nudged_duty <= 480);
+        }
+    }
+    assert(crank_return_duty(&assisted, 250000, 3101, 582, sign, 0) == 0);
+    assert(assisted.stage == CRANK_RETURN_PAUSE);
+    for (int us = 850000; us < 950000; us += 10000) {
+        assert(crank_return_duty(&assisted, us, 3101, 582, sign, 0) * sign <= 200);
+    }
+    crank_return_t started = { .v12_profile = true };
+    for (int us = 0; us <= 170000; us += 10000) {
+        crank_return_duty(&started, us, 3101, 582, sign, 0);
+    }
+    assert(crank_return_duty(&started, 180000, 3097, 582, sign, 100) * sign == 240);
+    assert(crank_return_duty(&started, 190000, 3089, 582, sign, 1501) == 0);
+    assert(started.stop == CRANK_RETURN_OVERSPEED);
+}
+
+static void check_last_turn(int sign)
+{
+    crank_return_t state = { .v12_profile = true };
+    for (int i = 0; i < 20; ++i) {
+        crank_return_duty(&state, i * 10000, 5124 - i * 8, 2604, sign, 800);
+    }
+    assert(state.moving);
+    assert(crank_return_duty(&state, 2600000, 2737, 2604, sign, 500) == sign * 240);
+    assert(crank_return_duty(&state, 2700000, 2634, 2604, sign, 600) == sign * 180);
+    assert(crank_return_duty(&state, 2750000, 2604, 2604, sign, 400) == 0);
+}
+
 static void check_motion_faults(void)
 {
     crank_return_t stalled = {0};
@@ -128,6 +181,10 @@ int main(void)
     check_motion(1);
     check_motion(-1);
     check_starting_friction();
+    check_start_assist(1);
+    check_start_assist(-1);
+    check_last_turn(1);
+    check_last_turn(-1);
     check_motion_faults();
     check_interrupted_return(1);
     check_interrupted_return(-1);

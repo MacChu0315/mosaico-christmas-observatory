@@ -8,6 +8,10 @@ enum {
     MIN_DUTY = 120,
     RUN_MAX_DUTY = 240,
     START_MAX_DUTY = 480,
+    V12_SLOWDOWN_COUNTS = 60,
+    V12_START_RISE = 60,
+    ASSIST_FROM_US = 80000,
+    ASSIST_END_US = 220000,
     RUN_DUTY_RISE_PER_SAMPLE = 20,
     START_DUTY_RISE_PER_SAMPLE = 40,
     MAX_SPEED_CPS = 1500,
@@ -43,6 +47,9 @@ int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
         state->started_us = now_us;
         state->progress_us = now_us;
         state->furthest_count = count;
+    }
+    if (count != state->furthest_count) {
+        state->displaced = true;
     }
     if (now_us - state->started_us >= RETURN_TIMEOUT_US) {
         state->stop = state->probes || state->stage == CRANK_RETURN_PAUSE ? CRANK_RETURN_STALLED : CRANK_RETURN_TIMEOUT;
@@ -87,12 +94,25 @@ int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
     }
 
     const uint64_t remaining = (uint64_t)count - (uint64_t)target;
-    const unsigned distance = remaining < SLOWDOWN_COUNTS ? (unsigned)remaining : SLOWDOWN_COUNTS;
     /* Overcome static friction only until the first measured reverse movement. */
     const bool probing = state->stage == CRANK_RETURN_PROBE;
-    const unsigned maximum = probing ? PROBE_LIMIT : (state->moving ? RUN_MAX_DUTY : START_MAX_DUTY);
-    const unsigned rise = state->moving && !probing ? RUN_DUTY_RISE_PER_SAMPLE : START_DUTY_RISE_PER_SAMPLE;
-    const unsigned desired = MIN_DUTY + distance * (maximum - MIN_DUTY) / SLOWDOWN_COUNTS;
+    unsigned maximum = probing ? PROBE_LIMIT : (state->moving ? RUN_MAX_DUTY : START_MAX_DUTY);
+    /* Only extend the first ramp when the shaft has not moved at all.
+     * The original stall deadline and subsequent low-duty probes still apply. */
+    const int64_t elapsed = now_us - state->started_us;
+    const bool starting = state->v12_profile && !state->displaced && !state->moving &&
+                          !probing && state->probes == 0 && remaining >= SLOWDOWN_COUNTS;
+    if (starting && elapsed >= ASSIST_FROM_US && elapsed < ASSIST_END_US) {
+        maximum = CRANK_ASSIST_MAX_DUTY;
+    }
+    const bool running = state->moving && !probing;
+    const unsigned rise = running ? RUN_DUTY_RISE_PER_SAMPLE :
+                          (starting ? V12_START_RISE : START_DUTY_RISE_PER_SAMPLE);
+    /* On v1.2 the original taper stalled 133 counts before home. Keep normal
+     * running torque longer, without strengthening a start near home or a probe. */
+    const unsigned taper = running && state->v12_profile ? V12_SLOWDOWN_COUNTS : SLOWDOWN_COUNTS;
+    const unsigned distance = remaining < taper ? (unsigned)remaining : taper;
+    const unsigned desired = MIN_DUTY + distance * (maximum - MIN_DUTY) / taper;
     const unsigned ramp = state->duty + rise;
     state->duty = desired < ramp ? desired : ramp;
     return (int16_t)((int)state->duty * forward_sign);
