@@ -4,11 +4,11 @@
 #include <inttypes.h>
 #include <stdio.h>
 
-#include "bsp/esp_mosaico.h"
 #include "bsp/subboard.h"
 #include "crank_discovery.h"
 #include "crank_encoder.h"
 #include "crank_return.h"
+#include "crank_supply.h"
 #include "driver/gpio.h"
 #include "esp_iris.h"
 #include "esp_log.h"
@@ -63,6 +63,7 @@ static struct {
     int64_t requested_at_us;
     int64_t drive_deadline_us;
     crank_diagnostics_t diagnostics;
+    crank_supply_t supply;
     gpio_num_t command_gpio;
     mosaico_module_mgr_slot_t slot;
     bool polling_started;
@@ -80,7 +81,6 @@ typedef struct {
     int64_t suspended_us;
     int16_t applied_duty;
     bool driving;
-    bool v12_profile;
     gpio_num_t command_gpio;
     gpio_num_t pwm1_gpio;
     gpio_num_t pwm2_gpio;
@@ -97,6 +97,7 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
     }
     portENTER_CRITICAL(&sample_lock);
     const crank_diagnostics_t diag = published.diagnostics;
+    const crank_supply_t supply = published.supply;
     const int64_t count = published.count;
     const int64_t sampled_at_us = published.sampled_at_us;
     const int64_t target = published.return_target;
@@ -110,7 +111,7 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
     const int64_t sample_age_us = sampled_at_us > 0 ? esp_timer_get_time() - sampled_at_us : -1;
     const char *slot_name = slot == MOSAICO_MODULE_MGR_SLOT_AUTO ? "none" : mosaico_module_mgr_slot_to_name(slot);
     const int written = snprintf((char *)response, capacity,
-                                 "{\"slot\":\"%s\","
+                                 "{\"slot\":\"%s\",\"profile\":\"v1.0\",\"vbuf_now_mv\":%d,\"vbuf_max_mv\":%d,"
                                  "\"enabled\":%s,\"direction\":%d,\"count\":%" PRId64 ",\"sample_age_us\":%" PRId64 ",\"quiet\":%s,"
                                  "\"requested\":%s,\"driving\":%s,\"target\":%" PRId64 ",\"attempts\":%" PRIu32 ","
                                  "\"start_count\":%" PRId64 ",\"stop_count\":%" PRId64 ",\"returned\":%s,\"fault\":\"%s\","
@@ -118,7 +119,8 @@ static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
                                  "\"peak_duty_permille\":%d,\"vbuf_mv\":%d,"
                                  "\"paused\":%s,\"probes\":%u,\"manual_only\":%s,"
                                  "\"drive_cmd\":%d,\"pwm1_high\":%d,\"pwm2_high\":%d,\"pwm_samples\":%d}",
-                                 slot_name, enabled ? "true" : "false", direction, count, sample_age_us, quiet ? "true" : "false",
+                                 slot_name, supply.latest_mv, supply.max_mv, enabled ? "true" : "false",
+                                 direction, count, sample_age_us, quiet ? "true" : "false",
                                  requested ? "true" : "false",
                                  driving ? "true" : "false", target, diag.attempts, diag.start_count, diag.stop_count,
                                  diag.returned ? "true" : "false", diag.fault ? diag.fault : "",
@@ -348,9 +350,9 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         return ESP_OK;
     }
     const crank_return_stage_t previous_stage = motion->stage;
-    if (!motion->started) {
-        motion->v12_profile = state->v12_profile;
-    }
+    /* A/B image: change only the return curve. The BSP still identifies
+     * the real hardware and maps the active connector as usual. */
+    motion->v12_profile = false;
     const int16_t duty = crank_return_duty(motion, now_us, encoder->count, target, encoder->direction,
                                            sample->speed_cps);
     if (motion->stop != CRANK_RETURN_OK && motion->stop != CRANK_RETURN_STALLED) {
@@ -435,8 +437,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
 
     /* The BSP is already in DRIVE, so this update only changes PWM. A watchdog
      * cutoff between arming and this call cannot be undone by this call. */
-    const bool changed = state->applied_duty != duty;
-    if (changed) {
+    if (state->applied_duty != duty) {
         const esp_err_t err = mosaico_drive_gen_set_drive_brake(drive, duty);
         if (err != ESP_OK) {
             stop_with_fault(esp_err_to_name(err));
@@ -450,8 +451,7 @@ static esp_err_t update_return(mosaico_drive_gen_handle_t drive, return_drive_t 
         }
         portEXIT_CRITICAL(&sample_lock);
     }
-    const bool assist_peak = changed && (duty == CRANK_ASSIST_MAX_DUTY || duty == -CRANK_ASSIST_MAX_DUTY);
-    if (assist_peak || (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US)) {
+    if (!state->readback_logged && now_us - motion->started_us >= DRIVE_READBACK_AFTER_US) {
         log_drive_readback(state, duty, encoder->count, sample->vbuf_mv);
         state->readback_logged = true;
     }
@@ -476,10 +476,7 @@ static void poll_crank(void *arg)
 {
     (void)arg;
     const TickType_t poll_ticks = pdMS_TO_TICKS(POLL_MS) > 0 ? pdMS_TO_TICKS(POLL_MS) : 1;
-    bsp_board_variant_t variant;
-    const esp_err_t variant_err = bsp_board_variant_get(&variant);
-    const bool v12_profile = variant_err == ESP_OK && variant == BSP_BOARD_VARIANT_V1_2;
-    ESP_LOGI(TAG, "Crank v1.2 profile: %s", v12_profile ? "enabled" : "off");
+    ESP_LOGI(TAG, "Return profile: v1.0 baseline, voltage check enabled");
     crank_encoder_t encoder = {0};
     esp_err_t last_open_error = ESP_OK;
 
@@ -502,7 +499,7 @@ static void poll_crank(void *arg)
         bool attached = false;
         bool motion_reported = false;
         int64_t last_motion_us = 0;
-        return_drive_t return_drive = { .v12_profile = v12_profile };
+        return_drive_t return_drive = {0};
         mosaico_drive_gen_telemetry_t sample;
         while ((err = mosaico_drive_gen_read(drive, &sample)) == ESP_OK) {
             const int64_t now_us = esp_timer_get_time();
@@ -537,7 +534,15 @@ static void poll_crank(void *arg)
             published.direction = encoder.direction;
             published.sampled_at_us = now_us;
             published.quiet = quiet;
+            const bool trip = !crank_supply_sample(&published.supply, sample.vbuf_mv) && !published.faulted;
+            if (trip) {
+                latch_fault_locked("VBUF estimate out of range");
+                published.requested_at_us = 0;
+            }
             portEXIT_CRITICAL(&sample_lock);
+            if (trip) {
+                ESP_LOGE(TAG, "Motor disabled until restart: VBUF estimate %d mV", sample.vbuf_mv);
+            }
             err = update_return(drive, &return_drive, &encoder, now_us, &sample, quiet);
             if (err != ESP_OK) {
                 break;
