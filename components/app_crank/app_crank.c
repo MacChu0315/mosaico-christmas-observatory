@@ -9,6 +9,7 @@
 #include "crank_encoder.h"
 #include "crank_return.h"
 #include "crank_supply.h"
+#include "trace_store.h"
 #include "driver/gpio.h"
 #include "esp_iris.h"
 #include "esp_log.h"
@@ -35,6 +36,7 @@ enum {
 
 static const char *TAG = "app_crank";
 static TaskHandle_t crank_task;
+static round_trace_t trace;
 static esp_timer_handle_t drive_watchdog;
 static portMUX_TYPE sample_lock = portMUX_INITIALIZER_UNLOCKED;
 typedef struct {
@@ -60,6 +62,10 @@ static struct {
     int64_t count;
     int64_t sampled_at_us;
     int64_t return_target;
+    int64_t reveal_target;
+    uint32_t round;
+    app_observation_phase_t phase;
+    app_observation_encounter_t encounter;
     int64_t requested_at_us;
     int64_t drive_deadline_us;
     crank_diagnostics_t diagnostics;
@@ -177,6 +183,19 @@ static void command_return(void *ctx, bool active, int64_t target)
     portEXIT_CRITICAL(&sample_lock);
 }
 
+static void phase_changed(void *ctx, const app_observation_snapshot_t *state)
+{
+    (void)ctx;
+    portENTER_CRITICAL(&sample_lock);
+    published.round = state->round_index;
+    published.phase = state->phase;
+    published.encounter = state->encounter;
+    if (state->phase == APP_OBSERVATION_PHASE_REVEAL) {
+        published.reveal_target = state->return_target_count;
+    }
+    portEXIT_CRITICAL(&sample_lock);
+}
+
 static uint64_t clock_ms(void *ctx)
 {
     (void)ctx;
@@ -190,6 +209,7 @@ const app_telescope_platform_t *app_crank_platform(void)
         .command_return = command_return,
         .clock_ms = clock_ms,
         .set_input_enabled = set_input_enabled,
+        .phase_changed = phase_changed,
     };
     return &platform;
 }
@@ -506,6 +526,7 @@ static void poll_crank(void *arg)
             portENTER_CRITICAL(&sample_lock);
             const bool enabled = published.input_enabled;
             portEXIT_CRITICAL(&sample_lock);
+            const bool new_handle = !attached;
             if (!attached) {
                 /* Every BSP handle starts a new raw count. Preserve the displayed position. */
                 bind_drive_pins(&return_drive, sample.slot);
@@ -547,11 +568,36 @@ static void poll_crank(void *arg)
             if (err != ESP_OK) {
                 break;
             }
+            /* The ADC/encoder pair precedes this iteration's PWM update.
+             * Attribute the displacement to the preceding interval. */
+            const bool starting = !trace.previous_duty && return_drive.applied_duty;
+            const int64_t tick_us = starting ? esp_timer_get_time() : now_us;
+            trace_sample_t point = {
+                .raw = sample.encoder_count, .position = encoder.count,
+                .now_us = tick_us, .mv = sample.vbuf_mv, .sign = encoder.direction,
+                .slot = sample.slot, .attached = new_handle,
+                .probes = return_drive.motion.probes,
+                .stalled = return_drive.motion.stop == CRANK_RETURN_STALLED,
+                .next_duty = return_drive.applied_duty,
+            };
+            portENTER_CRITICAL(&sample_lock);
+            point.round = published.round;
+            point.phase = published.phase;
+            point.encounter = published.encounter;
+            point.target = published.requested_at_us ? published.return_target : published.reveal_target;
+            point.fault = published.diagnostics.fault;
+            portEXIT_CRITICAL(&sample_lock);
+            if (round_trace_sample(&trace, &point) != TRACE_NONE) {
+                trace_store_submit(&trace.record);
+            }
             vTaskDelay(poll_ticks);
         }
 
         if (return_drive.driving || return_drive.motion.stage == CRANK_RETURN_PAUSE) {
             stop_with_fault("crank sample or driver unavailable");
+        }
+        if (round_trace_disconnect(&trace, esp_err_to_name(err), esp_timer_get_time()) != TRACE_NONE) {
+            trace_store_submit(&trace.record);
         }
         portENTER_CRITICAL(&sample_lock);
         published.drive_deadline_us = 0;
@@ -588,6 +634,7 @@ esp_err_t app_crank_start(void)
         (void)esp_timer_delete(drive_watchdog);
         return err;
     }
+    ESP_ERROR_CHECK_WITHOUT_ABORT(trace_store_start(&trace, CRANK_SERVICE_ID));
     if (xTaskCreate(poll_crank, "app_crank", TASK_STACK_BYTES, NULL, TASK_PRIORITY, &crank_task) != pdPASS) {
         (void)esp_timer_stop(drive_watchdog);
         (void)esp_timer_delete(drive_watchdog);

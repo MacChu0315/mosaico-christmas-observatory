@@ -208,6 +208,9 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     if (!was_revealing || s->snapshot.phase != APP_OBSERVATION_PHASE_REVEAL) {
         s->peak_submitted = false;
     }
+    if (s->last_phase != (int)s->snapshot.phase && s->platform.phase_changed) {
+        s->platform.phase_changed(s->platform.ctx, &s->snapshot);
+    }
     if (s->platform.command_return) {
         bool active = sampled && allowed && s->snapshot.phase == APP_OBSERVATION_PHASE_RETURN;
         s->platform.command_return(s->platform.ctx, active, s->snapshot.return_target_count);

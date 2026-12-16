@@ -16,6 +16,8 @@ typedef struct {
     bool (*take_album_press)(void *ctx);
     uint16_t initial_seen;
     void (*save_seen)(void *ctx, uint16_t seen);
+    /** Optional phase notification. Copy needed fields before returning. */
+    void (*phase_changed)(void *ctx, const app_observation_snapshot_t *state);
 } app_telescope_platform_t;
 typedef struct {
     app_observation_snapshot_t observation;

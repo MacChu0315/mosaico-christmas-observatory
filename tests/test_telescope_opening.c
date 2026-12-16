@@ -35,6 +35,7 @@ static struct {
     uint16_t first_pixel;
     uint16_t saved;
     unsigned saves;
+    unsigned phases;
     bool enabled;
     bool press;
     bool available;
@@ -147,6 +148,14 @@ esp_gsp_err_t esp_gsp_flush(esp_gsp_handle_t gsp, uint32_t timeout_ms)
     return ESP_GSP_OK;
 }
 
+static void phase(void *ctx, const app_observation_snapshot_t *state)
+{
+    (void)ctx;
+    assert(state->round_index == 0);
+    assert(state->phase == (fake.phases ? APP_OBSERVATION_PHASE_REVEAL : APP_OBSERVATION_PHASE_OBSERVE));
+    ++fake.phases;
+}
+
 static bool sample(void *ctx, int64_t *count, bool *allowed)
 {
     (void)ctx;
@@ -186,7 +195,7 @@ int main(void)
     const app_telescope_platform_t platform = {
         .sample_encoder = sample, .command_return = command, .clock_ms = clock_ms,
         .set_input_enabled = enable, .take_album_press = take_press,
-        .initial_seen = 2, .save_seen = save,
+        .initial_seen = 2, .save_seen = save, .phase_changed = phase,
     };
     esp_gsp_handle_t ui = (esp_gsp_handle_t)&fake;
     app_telescope_handle_t telescope = NULL;
@@ -243,6 +252,7 @@ int main(void)
     fake.press = true;
     observation = advance(ui, telescope, 26066);
     assert(fake.enabled && observation.phase_elapsed_ms == 0 && fake.first_pixel == STAR);
+    assert(fake.phases == 2);
     assert(fake.saves == 1 && app_telescope_destroy(&telescope) == ESP_GSP_OK && !fake.enabled);
     puts("PASS: opening, fresh baseline, album pause, restore and unlock at peak");
     return 0;
