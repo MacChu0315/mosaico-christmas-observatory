@@ -1,25 +1,27 @@
-平安夜，观测站里只亮着一盏灯。把眼睛凑近目镜，远处有个小点在慢慢转。第一回看清的是一颗小行星。再看一回，那个红色的小点好像也在看你。
+It’s Christmas Eve. A single lamp glows in the observatory. Through the telescope, you spot a tiny speck of light. A few turns of the crank bring a spinning asteroid into focus. The next speck is red, and it seems to be waving at you.
 
-## 开始前
+## Before you start
 
-**1.0.4 适配新版 Drive & Generate 摇把模块，不适用于旧试制板。** 请先确认摇把模块的版本，不能只看 ESP-Mosaico 主机的版本号。旧试制板请保留 1.0.1。
+**Version 1.0.4 requires the newer Drive & Generate crank module.** If you have an early prototype, keep version 1.0.1. Check the module itself, since the ESP-Mosaico model number alone won’t tell you which version you have.
 
-断电后接入一套摇把模块，建议使用已实测的左侧 H2 接口。给摇把留出完整的转动空间，再通电打开应用。
+With the power off, connect the module to your ESP-Mosaico. We recommend the H2 port on the left. Leave enough room for the crank to turn freely, then power on and open the app.
 
-## 开始观测
+## Explore the night sky
 
-1. **转动摇把。** 等开场动画播完，朝任意方向转动。第一下决定本次打开应用后的放大方向，反向摇就能拉远。
-2. **慢慢找。** 没到最大倍率时，停手就能把画面定在原处。每轮目标出现的位置和看清它的时机都会略有变化。
-3. **沿原路返回。** 到达最大倍率后，可以立刻反摇，也可以松手看完动画。演出结束后，电机会带着摇把自动回转，画面也跟着退回初始星空。
+1. **Turn the crank.** Once the opening animation ends, turn either way to zoom in. Your first turn sets the zoom direction for the rest of the session. Turn the other way to zoom out.
+2. **Take a closer look.** Stop turning before you reach full zoom to hold the view. Each object appears in a slightly different spot. Some come into focus sooner than others.
+3. **Return to the stars.** At full zoom, you can turn back right away or let go and watch the animation. When it ends, the crank turns back on its own and the view retraces your path.
 
-## 12 个星空目标
+## Your collection
 
-七种小行星和五个稀有彩蛋各占一格。把目标放到最大倍率，图鉴里的剪影就会变成彩色图案，旁边多出一颗金色星标。短按 **AI 键** 查看英文图鉴，收集进度断电后也会保留。
+Seven asteroids and five hidden surprises await you. Zoom all the way in on an object to replace its silhouette with a color illustration and a gold star. Press the **AI button** to view your collection. Your progress is saved even when you power off.
 
-前三轮一定能碰见圣诞老人。别急着离开，看看他什么时候才发现你。
+Santa appears within your first three rounds. Watch for the moment he spots you.
 
-## 摇把会自己转动
+## Keep the crank clear
 
-自动回程时请让手和物品离开摇把的转动范围。打开图鉴会暂停观测和电机，再按一次 AI 键返回，摇把可能继续转动。回程受阻时，电机会先停下，再短暂试转。连续受阻后可以手动反摇回到起点。
+Keep hands and objects clear during automatic return. Opening the collection pauses the motor. Press the AI button again to go back. The crank may start moving again.
 
-如果摇把只颤动一下就停了，或朝放大方向转动，请停止使用自动回程，核对驱动板是否匹配。
+If the crank meets resistance, it pauses and makes a few brief attempts to resume. Once those attempts stop, you can turn it back by hand.
+
+If the crank only twitches or turns in the zoom-in direction during automatic return, stop using automatic return and check that your drive board is compatible.

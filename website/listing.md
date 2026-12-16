@@ -4,7 +4,7 @@
 
 ## 简介
 
-转动摇把，拉近远处的微光。是旋转的小行星，还是朝你挥手的圣诞老人？把 12 个星空目标逐一放到最大，点亮图鉴。按 AI 键查看收集进度。本版适配新版 Drive & Generate 摇把模块，不适用于旧试制板。
+Turn the crank to explore the Christmas Eve sky. Is that a spinning asteroid or Santa waving back? Zoom in all the way to add each of the 12 objects to your collection. Press the AI button to see what you’ve found. Requires the newer Drive & Generate crank module. For early prototypes, keep version 1.0.1.
 
 ## 软件分类
 
