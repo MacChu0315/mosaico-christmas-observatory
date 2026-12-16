@@ -58,9 +58,9 @@ python3 mosaico.py iris rpc 0x4f42 1 --project projects/christmas_observatory --
 
 ## 驱动方向与起动采样
 
-默认沿用试制板上实测的方向关系，正向电机指令使原始计数减小。只有独立确认某套驱动板、
-电机和编码器的正向指令使原始计数增加时，才在单独的测试构建中启用
-`CONFIG_OBSERVATORY_REVERSE_MOTOR=y`。该配置对两个插槽都生效，只改变回程和试转的电机
+1.0.4 的应用默认配置启用 `CONFIG_OBSERVATORY_REVERSE_MOTOR=y`，适配正向电机指令使
+原始计数增加的新版驱动板。旧试制板的方向相反，需使用旧版或独立关闭此配置。
+该配置对两个插槽都生效，只改变回程和试转的电机
 指令符号。它不改变首次手摇定向、手动反摇、力度上限或停机条件。设备不会在方向异常后
 自动尝试另一方向。连接时日志输出可读的模块 ID、硬件和软件版本，不依据这些字段自动选方向。
 
@@ -74,7 +74,7 @@ python3 mosaico.py iris rpc 0x4f42 1 --project projects/christmas_observatory --
 响应的 `response.payload_base64` 解码为 JSON。
 
 ```sh
-python3 mosaico.py iris rpc 0x4f42 7 --project projects/observatory_trace --device-id <Device-ID> --json
+python3 mosaico.py iris rpc 0x4f42 7 --project projects/observatory_release --device-id <Device-ID> --json
 ```
 
 - `reverse_motor` 标识实际构建配置。首次起动前 `samples` 为空，此时轮号和插槽无效。

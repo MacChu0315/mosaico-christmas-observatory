@@ -14,6 +14,14 @@
 [`f7d0870`](https://github.com/esp-mosaico/esp-mosaico-bsp/tree/f7d0870cba885a694c73ec06ffa1869c11d05fa4)，
 其中包含 `mosaico_drive_gen_set_drive_brake()`。单独复制应用时，需恢复工作区依赖及相对路径。
 
+## 1.0.4 驱动板适配
+
+此版本用于正向驱动使编码器原始计数增加的新版 Drive & Generate 模块。
+`sdkconfig.application.defaults` 启用 `CONFIG_OBSERVATORY_REVERSE_MOTOR=y`。
+请使用独立构建目录，并核对生成的配置。旧试制件的方向相反，不能按主板版本或 EEPROM
+标识自动选用本版本。已实测的组合是 v1.2 主板、左侧 H2 和新版驱动板。
+本版本保留最近八轮回程的本地诊断记录，见 [回程记录](components/app_crank/README.md#回程记录)。
+
 ## 启动预览
 
 在已有的 Vibe 工作区根目录中，将本仓库克隆到应用目录。
