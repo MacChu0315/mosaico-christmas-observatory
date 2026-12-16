@@ -3,6 +3,15 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
+#ifdef CONFIG_OBSERVATORY_REVERSE_MOTOR
+enum { CRANK_REVERSE_MOTOR = 1 };
+#else
+enum { CRANK_REVERSE_MOTOR = 0 };
+#endif
 
 enum { CRANK_ASSIST_MAX_DUTY = 600 };
 
@@ -35,7 +44,7 @@ typedef struct {
     crank_return_stop_t stop;
 } crank_return_t;
 
-/* Counts use the normalized observation direction. PWM uses the Drive & Generate module's
- * measured, inverted relationship between motor output and raw encoder sign. */
+/* Counts use the normalized observation direction. Only the signed motor command
+ * depends on the configured motor-to-encoder relationship. */
 int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
                           int64_t target, int forward_sign, float shaft_speed_cps);

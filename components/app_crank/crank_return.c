@@ -115,5 +115,6 @@ int16_t crank_return_duty(crank_return_t *state, int64_t now_us, int64_t count,
     const unsigned desired = MIN_DUTY + distance * (maximum - MIN_DUTY) / taper;
     const unsigned ramp = state->duty + rise;
     state->duty = desired < ramp ? desired : ramp;
-    return (int16_t)((int)state->duty * forward_sign);
+    const int motor_sign = CRANK_REVERSE_MOTOR ? -forward_sign : forward_sign;
+    return (int16_t)((int)state->duty * motor_sign);
 }

@@ -3,6 +3,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "bsp/subboard.h"
 #include "crank_discovery.h"
@@ -10,6 +11,7 @@
 #include "crank_return.h"
 #include "crank_supply.h"
 #include "trace_store.h"
+#include "startup_trace.h"
 #include "driver/gpio.h"
 #include "esp_iris.h"
 #include "esp_log.h"
@@ -29,6 +31,7 @@ enum {
     DRIVE_READBACK_SAMPLES = 64,
     CRANK_SERVICE_ID = 0x4f42,
     READ_STATUS_METHOD_ID = 1,
+    READ_STARTUP_METHOD_ID = 7,
     REOPEN_DELAY_MS = 500,
     TASK_STACK_BYTES = 4096,
     TASK_PRIORITY = 4,
@@ -37,6 +40,7 @@ enum {
 static const char *TAG = "app_crank";
 static TaskHandle_t crank_task;
 static round_trace_t trace;
+static startup_trace_t startup;
 static esp_timer_handle_t drive_watchdog;
 static portMUX_TYPE sample_lock = portMUX_INITIALIZER_UNLOCKED;
 typedef struct {
@@ -93,6 +97,25 @@ typedef struct {
     bool readback_available;
     bool readback_logged;
 } return_drive_t;
+
+static esp_err_t read_startup_rpc(const esp_iris_rpc_request_t *request,
+                                  uint8_t *response, size_t capacity, size_t *size, void *ctx)
+{
+    (void)ctx;
+    if (request->payload_size) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    startup_trace_t *snapshot = malloc(sizeof(*snapshot));
+    if (!snapshot) {
+        return ESP_ERR_NO_MEM;
+    }
+    portENTER_CRITICAL(&sample_lock);
+    *snapshot = startup;
+    portEXIT_CRITICAL(&sample_lock);
+    *size = startup_trace_json(snapshot, (char *)response, capacity);
+    free(snapshot);
+    return *size ? ESP_OK : ESP_ERR_INVALID_SIZE;
+}
 
 static esp_err_t read_status_rpc(const esp_iris_rpc_request_t *request,
                                  uint8_t *response, size_t capacity, size_t *size, void *ctx)
@@ -496,7 +519,7 @@ static void poll_crank(void *arg)
 {
     (void)arg;
     const TickType_t poll_ticks = pdMS_TO_TICKS(POLL_MS) > 0 ? pdMS_TO_TICKS(POLL_MS) : 1;
-    ESP_LOGI(TAG, "Return profile: v1.0 baseline, voltage check enabled");
+    ESP_LOGI(TAG, "Return profile: v1.0 baseline, voltage check enabled, reverse_motor=%d", CRANK_REVERSE_MOTOR);
     crank_encoder_t encoder = {0};
     esp_err_t last_open_error = ESP_OK;
 
@@ -530,6 +553,15 @@ static void poll_crank(void *arg)
             if (!attached) {
                 /* Every BSP handle starts a new raw count. Preserve the displayed position. */
                 bind_drive_pins(&return_drive, sample.slot);
+                mosaico_module_mgr_info_t info;
+                const esp_err_t status = mosaico_module_mgr_get_info(sample.slot, &info);
+                if (status == ESP_OK && info.descriptor_state == MOSAICO_MODULE_DESCRIPTOR_VALID) {
+                    ESP_LOGI(TAG, "Crank module id=0x%04x hw=0x%04x sw=0x%04x",
+                             info.eeprom.board_id, info.eeprom.hw_version, info.eeprom.sw_version);
+                } else {
+                    ESP_LOGW(TAG, "Crank descriptor unavailable: %s",
+                             status == ESP_OK ? "invalid descriptor" : esp_err_to_name(status));
+                }
                 encoder.enabled = false;
                 crank_encoder_sample(&encoder, sample.encoder_count, enabled);
                 attached = true;
@@ -586,6 +618,7 @@ static void poll_crank(void *arg)
             point.encounter = published.encounter;
             point.target = published.requested_at_us ? published.return_target : published.reveal_target;
             point.fault = published.diagnostics.fault;
+            startup_trace_sample(&startup, &point, published.diagnostics.attempts);
             portEXIT_CRITICAL(&sample_lock);
             if (round_trace_sample(&trace, &point) != TRACE_NONE) {
                 trace_store_submit(&trace.record);
@@ -601,6 +634,7 @@ static void poll_crank(void *arg)
         }
         portENTER_CRITICAL(&sample_lock);
         published.drive_deadline_us = 0;
+        startup.capturing = false;
         published.command_gpio = GPIO_NUM_NC;
         published.slot = MOSAICO_MODULE_MGR_SLOT_AUTO;
         published.sampled_at_us = 0;
@@ -641,5 +675,6 @@ esp_err_t app_crank_start(void)
         return ESP_ERR_NO_MEM;
     }
     ESP_ERROR_CHECK_WITHOUT_ABORT(esp_iris_rpc_register(CRANK_SERVICE_ID, READ_STATUS_METHOD_ID, read_status_rpc, NULL));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(esp_iris_rpc_register(CRANK_SERVICE_ID, READ_STARTUP_METHOD_ID, read_startup_rpc, NULL));
     return ESP_OK;
 }

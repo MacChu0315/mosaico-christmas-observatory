@@ -31,7 +31,7 @@ ESP_ERROR_CHECK_WITHOUT_ABORT(app_crank_start());
 
 沿用胡桃夹子的 8 kHz `mosaico_drive_gen_set_drive_brake()` 波形，驱动脉冲间隙由 H 桥执行
 低侧刹车。占空比变化时更新 PWM，回程期间持续检查编码器和命令时间。起步占空比每次采样
-最多增加 40 千分比，上限为 480 千分比。记录版 `1.0.3-trace.1` 使用原 v1.0 回程曲线，
+最多增加 40 千分比，上限为 480 千分比。记录版 `1.0.3-trace.2` 使用原 v1.0 回程曲线，
 不启用 v1.2 起动增强。BSP 板型识别、供电和左右插槽引脚映射不变。
 编码器累计反向移动 4 个计数后，上限降到 240 千分比，每次采样最多增加 20 千分比。
 正常运行时在最后 300 个计数减速。
@@ -55,6 +55,31 @@ ESP_ERROR_CHECK_WITHOUT_ABORT(app_crank_start());
 ```sh
 python3 mosaico.py iris rpc 0x4f42 1 --project projects/christmas_observatory --json
 ```
+
+## 驱动方向与起动采样
+
+默认沿用试制板上实测的方向关系，正向电机指令使原始计数减小。只有独立确认某套驱动板、
+电机和编码器的正向指令使原始计数增加时，才在单独的测试构建中启用
+`CONFIG_OBSERVATORY_REVERSE_MOTOR=y`。该配置对两个插槽都生效，只改变回程和试转的电机
+指令符号。它不改变首次手摇定向、手动反摇、力度上限或停机条件。设备不会在方向异常后
+自动尝试另一方向。连接时日志输出可读的模块 ID、硬件和软件版本，不依据这些字段自动选方向。
+
+在工作区按设备操作规范核对设备归属及启动编号后，使用只读方法 7 获取最近一次起动的记录。
+响应的 `response.payload_base64` 解码为 JSON。
+
+```sh
+python3 mosaico.py iris rpc 0x4f42 7 --project projects/observatory_trace --device-id <Device-ID> --json
+```
+
+- `reverse_motor` 标识实际构建配置。首次起动前 `samples` 为空，此时轮号和插槽无效。
+  `attempt` 对应方法 1 的 `attempts`，`round` 从 0 开始，`slot` 为 0（左）或 1（右），
+  `sign` 是手摇放大方向。记录仅在 RAM 中保留，重启即清除，轻试转不覆盖首次起动。
+- `fields` 给出每行的顺序。每次采样记录相对起动时间（微秒）、原始计数、归一化位置、
+  VBUF 滤波估算（毫伏）和采样后设定的有符号 PWM 千分比。分析两行间的位移时用前一行
+  的指令。PWM 是软件指令，不能用来判断电机实际端电压。
+- 正常记录至首个达到 100 ms 的样本，最多 12 个。即使提前停机也继续采样，便于查看
+  卸力后是否还有位移。`capturing` 为真时记录尚在写入。断连立即中止，不把重连后的计数
+  接到原轨迹。方法 6 的八轮历史和图鉴存储格式不变。
 
 ## 回程记录
 

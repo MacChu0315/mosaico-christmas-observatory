@@ -1,0 +1,12 @@
+menu "Observatory crank"
+
+config OBSERVATORY_REVERSE_MOTOR
+    bool "Reverse return motor output for a verified alternate drive board"
+    default n
+    help
+        Leave off for the original prototype, where positive motor output
+        decreases the raw encoder count. Enable only for a verified assembly
+        where positive output increases the count. Applies to either slot.
+        Does not change manual zoom, fault detection or force limits.
+
+endmenu
