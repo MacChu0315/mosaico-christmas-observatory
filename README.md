@@ -1,8 +1,35 @@
-# 圣诞观测站 · Christmas Observatory
+# Christmas Observatory
 
-![圣诞观测站封面](website/01-cover.png)
+![Christmas Observatory](website/01-cover.png)
 
-[玩法介绍](website/readme.md) · [模拟器演示视频](website/02-demo.mp4) · [观测图鉴](website/04-discoveries.png) · [发布素材](website/)
+Turn the crank to explore the Christmas Eve sky. Is that a spinning asteroid or Santa waving back? Zoom in all the way to add each of the 12 objects to your collection. Press the AI button to see what you’ve found. Requires the newer Drive & Generate crank module. For early prototypes, keep version 1.0.1.
+
+[Watch the demo](website/02-demo.mp4) · [View the collection](website/04-discoveries.png) · [Release notes](website/changelog.md)
+
+It’s Christmas Eve. A single lamp glows in the observatory. Through the telescope, you spot a tiny speck of light. A few turns of the crank bring a spinning asteroid into focus. The next speck is red, and it seems to be waving at you.
+
+## Explore the night sky
+
+1. **Turn the crank.** Once the opening animation ends, turn either way to zoom in. Your first turn sets the zoom direction for the rest of the session. Turn the other way to zoom out.
+2. **Take a closer look.** Stop turning before you reach full zoom to hold the view. Each object appears in a slightly different spot. Some come into focus sooner than others.
+3. **Return to the stars.** At full zoom, you can turn back right away or let go and watch the animation. When it ends, the crank turns back on its own and the view retraces your path.
+
+## Your collection
+
+Seven asteroids and five hidden surprises await you. Zoom all the way in on an object to replace its silhouette with a color illustration and a gold star. Press the **AI button** to view your collection. Your progress is saved even when you power off.
+
+## Keep the crank clear
+
+Keep hands and objects clear during automatic return. Opening the collection pauses the motor. Press the AI button again to go back. The crank may start moving again.
+
+If the crank meets resistance, it pauses and makes a few brief attempts to resume. Once those attempts stop, you can turn it back by hand.
+
+If the crank only twitches or turns in the zoom-in direction during automatic return, stop using automatic return and check that your drive board is compatible.
+
+---
+
+<details>
+<summary>Developer guide · 开发与验证说明</summary>
 
 这是面向 ESP-Mosaico 的 **GSP 1.5.1 观测应用**。观测逻辑和绘制使用 C，
 由官方 `sim_bridge` 与模拟器执行，画面按 Mosaico 的 **480 × 480、RGB565** 目标运行。
@@ -151,3 +178,5 @@ B 版开场用于进场展示，12 组动画在同一观测视野内演出。
 
 原型的运行记录、截图和复现命令见
 [`validation/README.md`](validation/README.md)。
+
+</details>

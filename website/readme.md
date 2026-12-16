@@ -1,11 +1,5 @@
 It’s Christmas Eve. A single lamp glows in the observatory. Through the telescope, you spot a tiny speck of light. A few turns of the crank bring a spinning asteroid into focus. The next speck is red, and it seems to be waving at you.
 
-## Before you start
-
-**Version 1.0.4 requires the newer Drive & Generate crank module.** If you have an early prototype, keep version 1.0.1. Check the module itself, since the ESP-Mosaico model number alone won’t tell you which version you have.
-
-With the power off, connect the module to your ESP-Mosaico. We recommend the H2 port on the left. Leave enough room for the crank to turn freely, then power on and open the app.
-
 ## Explore the night sky
 
 1. **Turn the crank.** Once the opening animation ends, turn either way to zoom in. Your first turn sets the zoom direction for the rest of the session. Turn the other way to zoom out.
@@ -15,8 +9,6 @@ With the power off, connect the module to your ESP-Mosaico. We recommend the H2 
 ## Your collection
 
 Seven asteroids and five hidden surprises await you. Zoom all the way in on an object to replace its silhouette with a color illustration and a gold star. Press the **AI button** to view your collection. Your progress is saved even when you power off.
-
-Santa appears within your first three rounds. Watch for the moment he spots you.
 
 ## Keep the crank clear
 

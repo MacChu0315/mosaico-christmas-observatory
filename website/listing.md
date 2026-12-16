@@ -1,6 +1,6 @@
 ## 标题
 
-圣诞观测站 · Christmas Observatory
+Christmas Observatory
 
 ## 简介
 
